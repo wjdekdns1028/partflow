@@ -160,3 +160,25 @@ clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. �
 - **비활성 품목**: BOM 등록 때 부모나 자식이 비활성 품목이면 409 `ITEM_INACTIVE`.
 - **`INTERNAL_ERROR`**: 응답에 예외 메시지와 스택을 넣지 않고 로그에만 남긴다.
 - **그대로 확정**: 순환·깊이는 모든 BOM 행으로 판정, 역전개의 `qtyPer`·`optionCode`는 경로의 마지막 연결 값, 품목 수정은 이름·계획 값만.
+
+## 추가 결정 5 (이슈 흐름)
+
+- 작업을 시작하기 전에 GitHub 이슈를 만들고, 끝나면 닫는다.
+- 브랜치 이름에 이슈 번호를 넣고 PR 본문에 `Closes #번호`를 적는다. `develop` 대상 PR은 이슈를 자동으로 닫지 않으므로 머지 후 직접 닫는다.
+- 이 규칙 이전의 작업(M0, 설정 분리, M1)은 기록용 이슈 #8~#13을 만들어 닫았다.
+
+## 추가 결정 6 (M2 계획)
+
+- **DDL 추가**: `business_clock.last_clock_at`, `number_sequence`, `mrp_run.last_error`, Spring Batch 메타 테이블을 V3·V4 마이그레이션으로 넣는다.
+- **로컬 시드 파일**: `V3__seed_local.sql` 대신 반복 마이그레이션 `R__seed_local.sql`(버전 번호 충돌 방지).
+- **발주 SENT 때의 연계**: M2는 앱 내부 이벤트만. Outbox 적재는 M5, WebSocket 방송은 M6.
+- **`PurchaseOrder`**: M2는 생성과 SENT 전환만, 나머지 전이는 M3.
+- **수동 MRP**: 기준 시각은 업무 시계의 현재 시각, 실행 후 201.
+- **BOM 전개 기준일**: 기준 시각의 날짜.
+- **재시작**: 재시도마다 새 배치 실행으로 등록하되 `mrp_run` 행은 같은 `runNo`를 재사용한다.
+- **멈춘 RUNNING 정리**: 앱 시작 때 FAILED로 바꾼다. 단일 인스턴스 전제.
+- **경계 판정**: 직전 시각 < 경계 ≤ 이번 시각, 여러 경계를 넘어도 한 번, 첫 직전 시각은 시드 값.
+- **`X-Sim-Time` 형식 오류**: 400 `VALIDATION_FAILED`.
+- **자동 발주 사전 검사**: 전 품목의 기본 협력사·단가를 먼저 검사. 하나라도 없으면 발주 0건, 실행 FAILED, `last_error`에 품목 코드.
+- **`partflow.mrp.enabled`**: M2에서 넣는다.
+- **생산계획 API**: M2에서 구현한다.

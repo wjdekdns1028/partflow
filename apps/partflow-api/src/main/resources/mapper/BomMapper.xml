@@ -31,8 +31,8 @@
             WHERE t.lvl &lt; #{maxDepth}
               AND <include refid="applicable"/>
         )
-        SELECT t.path, t.lvl AS level, i.item_code, i.name, i.item_type,
-               t.qty_per, t.total_qty, t.option_code
+        SELECT t.path, t.lvl AS level, i.id AS item_id, i.item_code, i.name, i.item_type,
+               i.procurement_type, i.low_level_code, t.qty_per, t.total_qty, t.option_code
         FROM tree t
         JOIN item i ON i.id = t.child_item_id
         ORDER BY t.lvl, i.item_code, t.option_code

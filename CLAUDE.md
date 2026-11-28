@@ -23,3 +23,4 @@
 - .env, application-local.yml, application-prod.yml은 커밋하지 않는다.
 - 커밋 메시지는 한국어(Conventional Commits 타입은 영문). AI 도구 표시는 넣지 않는다.
 - 브랜치는 develop에서 기능 브랜치를 만들어 PR로 머지한다. main·develop에 직접 커밋하지 않는다. 푸시는 먼저 물어본다.
+- 작업 전에 이슈를 만들고(할 일, 완료 기준), 브랜치 이름과 PR에 이슈 번호를 넣는다. PR이 머지되면 이슈를 닫는다.

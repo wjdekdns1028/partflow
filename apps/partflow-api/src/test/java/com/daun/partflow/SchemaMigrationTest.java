@@ -33,11 +33,12 @@ class SchemaMigrationTest {
     TestRestTemplate rest;
 
     @Test
-    void 마이그레이션_후_요구사항_3_1의_테이블_24개가_있다() {
+    void 마이그레이션_후_업무_테이블_25개가_있다() {
         List<String> tables = jdbc.queryForList(
                 """
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'
+                  AND table_name NOT LIKE 'BATCH\\_%'
                 ORDER BY table_name
                 """,
                 String.class);
@@ -45,7 +46,7 @@ class SchemaMigrationTest {
         assertThat(tables).containsExactly(
                 "bom", "business_clock", "delivery", "goods_receipt", "interface_log",
                 "interface_outbox", "inventory", "inventory_tx", "item", "item_supplier",
-                "line_status", "lot", "lot_consumption", "mrp_result", "mrp_run",
+                "line_status", "lot", "lot_consumption", "mrp_result", "mrp_run", "number_sequence",
                 "production_plan", "purchase_order", "quality_issue", "service_claim",
                 "spec", "spec_option", "supplier", "supplier_notice", "vehicle");
     }
@@ -55,6 +56,16 @@ class SchemaMigrationTest {
         assertThat(columnsOf("purchase_order")).contains("urgent", "late");
         assertThat(columnsOf("quality_issue")).contains("disposition", "closed_at");
         assertThat(columnsOf("interface_outbox")).contains("locked_until");
+        assertThat(columnsOf("business_clock")).contains("last_clock_at");
+        assertThat(columnsOf("mrp_run")).contains("last_error");
+    }
+
+    @Test
+    void 스프링_배치_메타_테이블_9개가_있다() {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'BATCH\\_%'",
+                Integer.class);
+        assertThat(count).isEqualTo(9);
     }
 
     @Test
