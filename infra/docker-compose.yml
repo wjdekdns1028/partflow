@@ -9,7 +9,8 @@ services:
       PARTFLOW_DB_PASSWORD: ${PARTFLOW_DB_PASSWORD}
       ERP_DB_PASSWORD: ${ERP_DB_PASSWORD}
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      # 개발용 포트는 이 PC에서만 접근하도록 127.0.0.1에 묶는다.
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
       - ./infra/mysql/init:/docker-entrypoint-initdb.d:ro
       - mysql-data:/var/lib/mysql
@@ -30,7 +31,7 @@ services:
       PARTFLOW_DB_USER: partflow
       PARTFLOW_DB_PASSWORD: ${PARTFLOW_DB_PASSWORD}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       mysql:
         condition: service_healthy
