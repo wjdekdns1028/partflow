@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.inventory.infra.InventoryMapper">
+
+    <select id="findInventory" resultType="com.daun.partflow.inventory.infra.InventoryMapper$InventoryRow">
+        SELECT i.item_code AS itemCode, i.name AS itemName, inv.on_hand_qty AS onHandQty
+        FROM inventory inv
+        JOIN item i ON i.id = inv.item_id
+        ORDER BY i.item_code
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countInventory" resultType="long">
+        SELECT COUNT(*) FROM inventory
+    </select>
+
+    <sql id="lotFilter">
+        <where>
+            <if test="itemId != null">l.item_id = #{itemId}</if>
+            <if test="status != null">AND l.status = #{status}</if>
+        </where>
+    </sql>
+
+    <!-- 선입선출 순서(입고 시각, id)로 보여 준다. -->
+    <select id="findLots" resultType="com.daun.partflow.inventory.infra.InventoryMapper$LotRow">
+        SELECT l.lot_no AS lotNo, i.item_code AS itemCode, s.supplier_code AS supplierCode,
+               l.received_qty AS receivedQty, l.remaining_qty AS remainingQty, l.status AS status,
+               l.received_at AS receivedAt
+        FROM lot l
+        JOIN item i ON i.id = l.item_id
+        LEFT JOIN supplier s ON s.id = l.supplier_id
+        <include refid="lotFilter"/>
+        ORDER BY l.received_at, l.id
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countLots" resultType="long">
+        SELECT COUNT(*) FROM lot l
+        <include refid="lotFilter"/>
+    </select>
+</mapper>
