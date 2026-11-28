@@ -11,7 +11,8 @@
 ## 명령어
 - 빌드: ./gradlew build
 - 테스트: ./gradlew test (Docker 필요, Testcontainers)
-- 실행: docker compose up (루트 compose.yaml, .env 필요)
+- 실행: docker compose up (루트 compose.yaml, .env 필요, local 프로필)
+- IDE 실행: --spring.profiles.active=local (application-local.yml 필요)
 
 ## 규칙
 - 현재 시각은 BusinessClock만 쓴다. LocalDateTime.now() 직접 호출 금지.
@@ -19,4 +20,6 @@
 - 재고를 직접 수정하는 API를 만들지 않는다. 모든 변동은 inventory_tx를 남긴다.
 - 도메인 이벤트는 커밋 후에만 발행한다.
 - 시뮬레이터는 부품다있소 DB에 접근하지 않는다. 3D 월드에는 업무 로직을 넣지 않는다.
-- .env는 커밋하지 않는다.
+- .env, application-local.yml, application-prod.yml은 커밋하지 않는다.
+- 커밋 메시지는 한국어(Conventional Commits 타입은 영문). AI 도구 표시는 넣지 않는다.
+- 브랜치는 develop에서 기능 브랜치를 만들어 PR로 머지한다. main·develop에 직접 커밋하지 않는다. 푸시는 먼저 물어본다.

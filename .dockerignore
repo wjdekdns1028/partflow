@@ -4,3 +4,5 @@
 .idea
 .env
 docs
+**/application-local.yml
+**/application-prod.yml
