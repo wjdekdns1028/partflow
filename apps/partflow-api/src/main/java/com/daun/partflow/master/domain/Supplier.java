@@ -47,6 +47,16 @@ public class Supplier {
     protected Supplier() {
     }
 
+    /** 공급 중단 통보를 받았다. */
+    public void halt() {
+        this.status = SupplierStatus.HALTED;
+    }
+
+    /** 공급 재개 통보를 받았다. */
+    public void resume() {
+        this.status = SupplierStatus.ACTIVE;
+    }
+
     public Long getId() {
         return id;
     }
