@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.quality.infra.ClaimMapper">
+
+    <!-- 한 차에 같은 품목의 LOT이 여러 개일 수 있다. 투입 수량이 가장 많은 LOT, 같으면 먼저 입고된 LOT이 앞에 온다. -->
+    <select id="findUsedLots" resultType="com.daun.partflow.quality.infra.ClaimMapper$UsedLot">
+        SELECT l.id AS lotId, l.lot_no AS lotNo, s.supplier_code AS supplierCode, SUM(lc.qty) AS qty
+        FROM lot_consumption lc
+        JOIN lot l ON l.id = lc.lot_id
+        LEFT JOIN supplier s ON s.id = l.supplier_id
+        WHERE lc.vehicle_id = #{vehicleId} AND lc.item_id = #{itemId}
+        GROUP BY l.id, l.lot_no, s.supplier_code, l.received_at
+        ORDER BY SUM(lc.qty) DESC, l.received_at, l.id
+    </select>
+
+    <!-- idx_claim_lot_time (lot_id, claimed_at) 인덱스를 탄다. -->
+    <select id="countClaimsSince" resultType="long">
+        SELECT COUNT(*) FROM service_claim WHERE lot_id = #{lotId} AND claimed_at &gt;= #{since}
+    </select>
+
+    <!-- 의심 LOT(FR-QA-04): 최근 클레임이 기준 건수 이상이고 품질 이슈 이력(OPEN·CLOSED 모두)이 없는 LOT -->
+    <select id="findSuspects" resultType="com.daun.partflow.quality.infra.ClaimMapper$SuspectRow">
+        SELECT l.lot_no AS lotNo, i.item_code AS itemCode, s.supplier_code AS supplierCode,
+               COUNT(*) AS claimCount, MAX(c.claimed_at) AS lastClaimedAt
+        FROM service_claim c
+        JOIN lot l ON l.id = c.lot_id
+        JOIN item i ON i.id = l.item_id
+        LEFT JOIN supplier s ON s.id = l.supplier_id
+        WHERE c.claimed_at &gt;= #{since}
+          AND NOT EXISTS (SELECT 1 FROM quality_issue q WHERE q.lot_id = c.lot_id)
+        GROUP BY l.id, l.lot_no, i.item_code, s.supplier_code
+        HAVING COUNT(*) &gt;= #{minClaims}
+        ORDER BY COUNT(*) DESC, l.lot_no
+    </select>
+</mapper>
