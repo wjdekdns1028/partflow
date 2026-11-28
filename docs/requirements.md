@@ -355,6 +355,7 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - `inventory.on_hand_qty`는 항상 해당 품목 `lot.remaining_qty`(AVAILABLE)의 합과 같아야 한다. 통합 테스트에서 매번 검증한다.
 - QUARANTINED LOT의 잔량은 `on_hand_qty`에서 빼고, 생산에 쓰지 않는다.
 - 모든 재고 변동은 `inventory_tx`에 한 줄씩 남긴다. 재고를 직접 수정하는 API는 만들지 않는다.
+- 잠금 뒤에 "이미 처리됐는지"를 다시 확인하는 처리는 잠금 조회를 트랜잭션의 첫 문장으로 둔다. MySQL(REPEATABLE READ)의 일반 조회는 트랜잭션의 첫 조회 시점 모습만 보므로, 잠금보다 먼저 조회하면 잠금을 기다린 뒤에도 다른 요청이 방금 커밋한 내용이 보이지 않는다. 최신 값이 필요한 확인은 잠금 조회로 한다.
 - `inventory` 행은 BUY 품목을 등록할 때 재고 0으로 함께 만든다. 입고·생산은 행이 있다고 보고 잠그기만 한다.
 - FK는 마스터에만 건다. 대량 테이블(`lot_consumption`, `inventory_tx`, `interface_log`)은 인덱스만 두고 애플리케이션에서 정합성을 보장한다.
 - 재고를 바꾸는 처리(입고, 생산, 불량 등록·종료)는 `inventory` 행을 `SELECT … FOR UPDATE`로 잠근다(비관적 락). 잠금 순서는 항상 inventory(`item_id` 오름차순) → lot이다. 입고처럼 납품·발주 행도 잠그는 처리는 그 앞에 delivery → purchase_order를 먼저 잠근다(전체 순서: delivery → purchase_order → inventory → lot). 생산은 inventory 다음에 생산계획 행을 잠근다(inventory → production_plan → lot). 낙관적 락 구현은 전략 인터페이스 뒤에 두고 8.2 비교 측정에만 쓴다.

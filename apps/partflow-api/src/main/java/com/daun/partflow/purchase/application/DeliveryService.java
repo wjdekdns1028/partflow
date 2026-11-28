@@ -42,20 +42,17 @@ public class DeliveryService {
 
     @Transactional
     public Registered register(DeliveryRequest request) {
-        // 1) 이미 등록된 번호면 아무것도 바꾸지 않고 판정만 한다.
+        // 1) 발주 행 잠금이 이 트랜잭션의 첫 문장이어야 한다. 같은 번호의 요청이 동시에 와도 여기서 줄을 선다.
+        //    MySQL(REPEATABLE READ)의 일반 조회는 트랜잭션의 첫 조회 시점 모습만 본다. 잠금보다 먼저 조회하면,
+        //    잠금을 기다린 뒤에도 먼저 온 요청이 방금 커밋한 납품이 보이지 않는다.
+        Optional<PurchaseOrder> lockedPo = poRepository.findByPoNoForUpdate(request.poNo());
+
+        // 2) 이미 등록된 번호면 아무것도 바꾸지 않고 판정만 한다(잠금을 얻은 뒤라 최신 모습이다).
         Optional<Delivery> existing = deliveryRepository.findByDeliveryNo(request.deliveryNo());
         if (existing.isPresent()) {
             return replay(existing.get(), request);
         }
-
-        // 2) 발주 행을 잠근다. 같은 번호의 요청이 동시에 와도 여기서 줄을 선다.
-        PurchaseOrder po = poRepository.findByPoNoForUpdate(request.poNo())
-                .orElseThrow(() -> BusinessException.notFound("발주", request.poNo()));
-        // 잠금을 기다리는 사이 먼저 온 요청이 등록했을 수 있으므로 다시 확인한다.
-        existing = deliveryRepository.findByDeliveryNo(request.deliveryNo());
-        if (existing.isPresent()) {
-            return replay(existing.get(), request);
-        }
+        PurchaseOrder po = lockedPo.orElseThrow(() -> BusinessException.notFound("발주", request.poNo()));
 
         // 3) 검증을 모두 마친 뒤에 상태를 바꾼다. 상태 검증(ACKED·PARTIAL에서만. SHIPPED면 409)이 먼저다.
         po.requireShippable();
