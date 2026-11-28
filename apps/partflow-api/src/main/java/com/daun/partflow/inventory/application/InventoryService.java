@@ -116,4 +116,59 @@ public class InventoryService {
         inventory.decrease(qty);
         return result;
     }
+
+    // ---------- 품질: 격리·폐기·복원 (재고 행을 먼저 잠근 뒤 LOT을 잠근다) ----------
+
+    /**
+     * 불량 등록: AVAILABLE LOT을 격리하고 남은 수량을 재고에서 뺀다(inventory_tx ADJUST, 음수).
+     * AVAILABLE이 아니면(DEPLETED 등) 아무것도 하지 않는다.
+     *
+     * @return 격리했으면 true
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean quarantine(Inventory inventory, Long lotId, Long qualityIssueId, LocalDateTime businessAt) {
+        Lot lot = lotRepository.findByIdForUpdate(lotId).orElseThrow();
+        if (lot.getStatus() != com.daun.partflow.inventory.domain.LotStatus.AVAILABLE) {
+            return false;
+        }
+        int qty = lot.getRemainingQty();
+        lot.quarantine();
+        inventory.decrease(qty);
+        txRepository.save(InventoryTx.adjust(inventory.getItemId(), lot.getId(), -qty, qualityIssueId, businessAt));
+        return true;
+    }
+
+    /**
+     * 폐기: 격리 중인 LOT의 잔량을 0으로 하고 DEPLETED로 바꾼다.
+     * 재고는 격리 때 이미 뺐으므로 바뀌지 않고 inventory_tx도 남기지 않는다.
+     *
+     * @return 폐기했으면 true(격리 중이 아니면 false)
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean scrap(Long lotId) {
+        Lot lot = lotRepository.findByIdForUpdate(lotId).orElseThrow();
+        if (lot.getStatus() != com.daun.partflow.inventory.domain.LotStatus.QUARANTINED) {
+            return false;
+        }
+        lot.scrap();
+        return true;
+    }
+
+    /**
+     * 복원: 격리 중인 LOT을 AVAILABLE로 되돌리고 재고를 복원한다(inventory_tx ADJUST, 양수).
+     *
+     * @return 복원했으면 true(격리 중이 아니면 false)
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean release(Inventory inventory, Long lotId, Long qualityIssueId, LocalDateTime businessAt) {
+        Lot lot = lotRepository.findByIdForUpdate(lotId).orElseThrow();
+        if (lot.getStatus() != com.daun.partflow.inventory.domain.LotStatus.QUARANTINED) {
+            return false;
+        }
+        lot.release();
+        inventory.increase(lot.getRemainingQty());
+        txRepository.save(InventoryTx.adjust(inventory.getItemId(), lot.getId(), lot.getRemainingQty(),
+                qualityIssueId, businessAt));
+        return true;
+    }
 }

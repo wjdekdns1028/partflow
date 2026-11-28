@@ -28,6 +28,9 @@ public interface LotRepository extends JpaRepository<Lot, Long> {
     @Query("select l.id as lotId, l.itemId as itemId from Lot l where l.lotNo = :lotNo")
     Optional<LotRef> findRefByLotNo(@Param("lotNo") String lotNo);
 
+    @Query("select l.id as lotId, l.itemId as itemId from Lot l where l.id = :id")
+    Optional<LotRef> findRefById(@Param("id") Long id);
+
     interface LotRef {
         Long getLotId();
 
