@@ -373,6 +373,9 @@ CREATE TABLE business_clock (
 
 위 초기재고는 MRP 골든 테스트(9장)용이다.
 
+- 시드의 나머지 값: BOM `valid_from`은 `2026-01-01`, FG·ASSY의 `short_code`는 `DA1`·`SEAT`·`DOOR`, `inventory` 행은 BUY 품목 7개만 만든다.
+- 1행짜리 테이블의 초기값: `business_clock`은 `2026-12-01T06:00`·배속 0, `line_status`는 RUNNING. `POST /api/admin/reset`도 같은 값으로 복원한다.
+
 - 초기재고가 있는 품목마다 LOT을 1개 만든다: `{short_code}-INIT-001`, 기본 협력사, `goods_receipt_id` NULL, `received_at = 2026-12-01T00:00`, 상태 AVAILABLE. `inventory_tx`는 ADJUST(`ref_type = 'INIT'`)로 한 줄 남긴다.
 - Flyway 위치는 `db/migration`(`V1__schema.sql`, `V2__seed.sql`)과 `db/local`(`V3__seed_local.sql`)로 나눈다. `local` 프로필만 `db/local`을 읽고, 테스트는 `db/local`을 쓰지 않는다.
 - `V3__seed_local.sql`은 시뮬레이터용으로 초기재고를 차 48대분으로 키운다. 새 LOT을 만들지 않고 INIT LOT의 수량을 키운다(`inventory`, `inventory_tx`도 같이 맞춘다).
@@ -392,11 +395,11 @@ CREATE TABLE business_clock (
 
 - **FR-BOM-01** 품목 등록·수정·비활성화. 코드 접두사는 FG `V-`, ASSY `A-`, PART `P-`. BOM에 쓰이는 품목은 비활성화할 수 없다(409 `ITEM_IN_USE`). `DELETE /api/items/{itemCode}`는 삭제가 아니라 비활성화다.
 - **FR-BOM-02** BOM 등록 검증: 부모 ≠ 자식, `qty_per ≥ 1`, 같은 부모·자식·옵션의 유효기간 겹침 금지(409 `BOM_OVERLAP`). 수정 `PUT /api/boms/{id}`는 `qty_per`, `valid_to`만 바꿀 수 있고 같은 검증을 한다. 부모·자식·옵션을 바꾸려면 삭제 후 다시 등록한다.
-- **FR-BOM-03** 순환 참조 금지: 새 자식에서 정전개했을 때 부모가 나오면 400 `BOM_CYCLE`. 최대 깊이 10, 넘으면 400 `BOM_TOO_DEEP`.
+- **FR-BOM-03** 순환 참조 금지: 새 자식에서 정전개했을 때 부모가 나오면 400 `BOM_CYCLE`. 최대 깊이 10, 넘으면 400 `BOM_TOO_DEEP`. 깊이는 최상위 품목을 레벨 0으로 셌을 때 가장 깊은 품목의 레벨이다. 부모와 자식이 같은 품목이면 `BOM_CYCLE`.
 - **FR-BOM-04** 정전개 `GET /api/boms/{itemCode}/explode?spec=&date=`: MySQL `WITH RECURSIVE`(MyBatis)로 조회. 응답은 트리 구조이고 노드마다 `level`, `qtyPer`, `totalQty`(루트 1개 기준 누적)를 담는다.
-- **FR-BOM-05** 역전개 `GET /api/boms/{itemCode}/where-used`: 이 품목을 쓰는 상위 품목을 최상위까지.
+- **FR-BOM-05** 역전개 `GET /api/boms/{itemCode}/where-used`: 이 품목을 쓰는 상위 품목을 최상위까지. 응답은 트리가 아니라 평면 목록이고, 같은 품목이 여러 경로로 쓰이면 경로마다 한 행을 준다. 행마다 `level`(직접 상위가 1), `qtyPer`, `totalQty`(그 상위 품목 1개에 들어가는 수량), `optionCode`, `path`를 담는다. 기준일은 업무 시각의 오늘이다.
 - **FR-BOM-06** 적용 규칙: `valid_from ≤ 기준일 < valid_to`인 행만, 옵션은 `option_code IS NULL` 또는 사양의 `spec_option`에 있는 것만. `spec`을 안 주면 모든 옵션을 포함해 보여주고 옵션 코드를 표시한다.
-- **FR-BOM-07** BOM이 바뀌면(등록·수정·삭제) 전체 LLC를 같은 트랜잭션에서 다시 계산한다. 시드 기준 결과: V-DA1 0, A-SEAT·A-DOOR·P-TIR 1, 나머지 2(P-BLT는 레벨 1과 2에 모두 나오므로 2).
+- **FR-BOM-07** BOM이 바뀌면(등록·수정·삭제) 전체 LLC를 같은 트랜잭션에서 다시 계산한다. 시드 기준 결과: V-DA1 0, A-SEAT·A-DOOR·P-TIR 1, 나머지 2(P-BLT는 레벨 1과 2에 모두 나오므로 2). LLC는 유효기간·옵션과 관계없이 모든 BOM 행으로 계산한다(기준일에 따라 값이 바뀌지 않게).
 
 ### 4.3 MRP
 
@@ -763,7 +766,7 @@ POST /api/goods-receipts
 
 ### 8.4 코드 규칙
 
-- 패키지는 기능별: `com.daun.partflow.{bom, mrp, purchase, receiving, production, trace, quality, integration, world, clock, common}`. 각 안에 `api`(Controller·DTO), `application`(Service), `domain`(Entity·규칙), `infra`(Repository·Mapper).
+- 패키지는 기능별: `com.daun.partflow.{master, bom, mrp, purchase, receiving, production, trace, quality, integration, world, clock, common}`. 각 안에 `api`(Controller·DTO), `application`(Service), `domain`(Entity·규칙), `infra`(Repository·Mapper). 품목·협력사·사양 같은 마스터는 여러 패키지가 함께 쓰므로 `master`에 둔다. 다른 패키지가 `master`에 의존하고, `master`는 다른 업무 패키지에 의존하지 않는다.
 - DTO는 Java `record`. Entity를 API 응답으로 직접 내보내지 않는다.
 - JPA는 마스터·단건 처리, MyBatis는 재귀 전개·MRP 집계·추적 조회. MyBatis XML은 `resources/mapper/`.
 - 상태 전이는 Entity 메서드(`purchaseOrder.ship()`)로만 하고, 서비스에서 상태 값을 직접 넣지 않는다.
@@ -788,7 +791,7 @@ POST /api/goods-receipts
 ### 9.1 마일스톤
 
 - [x] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/local` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
-- [ ] **M1 마스터·BOM**: 엔티티, `V2__seed.sql`(3.3), FR-BOM-01\~07. 완료: `DA1-PRM` 정전개에 P-LEA는 있고 P-FAB는 없음, LLC가 FR-BOM-07과 일치, 순환 BOM 등록 시 400.
+- [ ] **M1 마스터·BOM**: 마스터 엔티티 6개(`Supplier`, `Item`, `ItemSupplier`, `Spec`, `SpecOption`, `Bom`. 나머지 엔티티는 각 마일스톤에서), `V2__seed.sql`(3.3), FR-BOM-01\~07, 에러 형식(7.3), `business_clock`을 읽기만 하는 `BusinessClock`(갱신과 API는 M2). 완료: `DA1-PRM` 정전개에 P-LEA는 있고 P-FAB는 없음, LLC가 FR-BOM-07과 일치, 순환 BOM 등록 시 400.
 - [ ] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작. 완료: 9.2 골든 테스트 통과.
 - [ ] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
 - [ ] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.

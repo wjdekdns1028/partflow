@@ -142,3 +142,14 @@ clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. �
 - **브랜치**: `main` ← `develop` ← 기능 브랜치. 기능 브랜치는 PR로 `develop`에, 마일스톤이 끝나면 `develop`을 PR로 `main`에 머지한다.
 - **커밋**: 메시지는 한국어, AI 도구 표시는 넣지 않는다. 푸시는 사용자 확인 후에 한다.
 - **CI/CD**: CI(빌드·테스트·이미지 빌드)만 한다. 배포는 범위에 없다.
+
+## 추가 결정 3 (M1 계획)
+
+- **master 패키지**: 품목·협력사·사양은 `bom`이 아니라 `master` 패키지에 둔다. 여러 패키지가 함께 쓰는 데이터라 `bom`에 의존이 몰리지 않게 한다.
+- **업무 시계**: M1에서 `business_clock`을 읽기만 하는 `BusinessClock`을 만든다. 갱신과 API는 M2.
+- **1행짜리 테이블 초기값**: `business_clock`은 `2026-12-01T06:00`·배속 0, `line_status`는 RUNNING. `/api/admin/reset`도 같은 값으로 복원한다(구현은 해당 마일스톤).
+- **시드의 빈 값**: BOM `valid_from`은 `2026-01-01`, FG·ASSY의 `short_code`는 `DA1`·`SEAT`·`DOOR`, `inventory` 행은 BUY 품목 7개만.
+- **LLC**: 유효기간·옵션과 관계없이 모든 BOM 행으로 계산한다.
+- **엔티티 범위**: M1은 마스터 6개만. 나머지는 각 마일스톤에서 만든다.
+- **역전개 응답**: 평면 목록. 같은 품목이 여러 경로로 쓰이면 경로마다 한 행.
+- **ENUM 매핑**: `@JdbcTypeCode(SqlTypes.ENUM)`부터 시도하고, 안 되면 멈추고 보고한다.
