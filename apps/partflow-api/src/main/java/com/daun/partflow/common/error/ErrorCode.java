@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 /** 에러 코드(요구사항 7.3). 마일스톤마다 필요한 코드를 추가한다. */
 public enum ErrorCode {
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다"),
+    CLOCK_BACKWARD(HttpStatus.BAD_REQUEST, "업무 시각은 되돌릴 수 없습니다"),
     BOM_CYCLE(HttpStatus.BAD_REQUEST, "BOM에 순환 참조가 생깁니다"),
     BOM_TOO_DEEP(HttpStatus.BAD_REQUEST, "BOM 깊이가 최대 깊이를 넘습니다"),
     NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다"),

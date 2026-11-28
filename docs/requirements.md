@@ -330,6 +330,22 @@ CREATE TABLE business_clock (
 );
 ```
 
+### 3.1.1 이후 마이그레이션으로 추가한 스키마
+
+`V1__schema.sql`은 그대로 두고, 구현에 필요해 추가한 것은 새 마이그레이션으로 넣는다.
+
+```sql
+-- V3 (M2): MRP 경계 판정용 직전 clock 호출 시각, 번호 일련번호
+ALTER TABLE business_clock ADD COLUMN last_clock_at DATETIME NULL;   -- 직전 POST /api/sim/clock의 가상 시각
+CREATE TABLE number_sequence (
+  seq_key VARCHAR(40) PRIMARY KEY,                 -- 예: PP-261201, PO-261201
+  last_no INT NOT NULL                             -- 행 잠금으로 하나씩 올린다
+);
+
+-- V4 (M2): MRP 실패 사유, Spring Batch 메타 테이블(BATCH_*, 프레임워크 기본 스키마 그대로)
+ALTER TABLE mrp_run ADD COLUMN last_error VARCHAR(500) NULL;
+```
+
 ### 3.2 설계 원칙
 
 - 창고는 1곳만 둔다. `warehouse` 테이블은 확장 단계에서 추가한다.
@@ -338,6 +354,7 @@ CREATE TABLE business_clock (
 - 모든 재고 변동은 `inventory_tx`에 한 줄씩 남긴다. 재고를 직접 수정하는 API는 만들지 않는다.
 - FK는 마스터에만 건다. 대량 테이블(`lot_consumption`, `inventory_tx`, `interface_log`)은 인덱스만 두고 애플리케이션에서 정합성을 보장한다.
 - 재고를 바꾸는 처리(입고, 생산, 불량 등록·종료)는 `inventory` 행을 `SELECT … FOR UPDATE`로 잠근다(비관적 락). 잠금 순서는 항상 inventory(`item_id` 오름차순) → lot이다. 낙관적 락 구현은 전략 인터페이스 뒤에 두고 8.2 비교 측정에만 쓴다.
+- 번호의 일련번호는 `number_sequence`에서 행 잠금으로 뽑는다(업무 트랜잭션과 같은 트랜잭션. 롤백되면 번호도 되돌아가 빈 번호가 생기지 않는다).
 - 번호 형식: 생산계획 `PP-yyMMdd-001`, MRP 실행 `MRP-yyMMdd-001`, PO `PO-yyMMdd-0001`, 납품 `DLV-{협력사}-{순번}`, 입고 `GR-yyMMdd-0001`, LOT `{short_code}-yyMMdd-001`(초기재고 LOT은 `{short_code}-INIT-001`), 품질 `QI-yyMMdd-001`, VIN `KDA1{S|P}{6자리 순번}`(순번은 사양 구분 없이 전체 통합). 날짜는 가상 시각 기준.
 
 ### 3.3 기초 데이터 (Flyway `V2__seed.sql`)
@@ -377,8 +394,8 @@ CREATE TABLE business_clock (
 - 1행짜리 테이블의 초기값: `business_clock`은 `2026-12-01T06:00`·배속 0, `line_status`는 RUNNING. `POST /api/admin/reset`도 같은 값으로 복원한다.
 
 - 초기재고가 있는 품목마다 LOT을 1개 만든다: `{short_code}-INIT-001`, 기본 협력사, `goods_receipt_id` NULL, `received_at = 2026-12-01T00:00`, 상태 AVAILABLE. `inventory_tx`는 ADJUST(`ref_type = 'INIT'`)로 한 줄 남긴다.
-- Flyway 위치는 `db/migration`(`V1__schema.sql`, `V2__seed.sql`)과 `db/local`(`V3__seed_local.sql`)로 나눈다. `local` 프로필만 `db/local`을 읽고, 테스트는 `db/local`을 쓰지 않는다.
-- `V3__seed_local.sql`은 시뮬레이터용으로 초기재고를 차 48대분으로 키운다. 새 LOT을 만들지 않고 INIT LOT의 수량을 키운다(`inventory`, `inventory_tx`도 같이 맞춘다).
+- Flyway 위치는 `db/migration`(`V1__schema.sql`, `V2__seed.sql`)과 `db/local`(`R__seed_local.sql`)로 나눈다. Flyway는 폴더가 달라도 버전 번호를 함께 쓰므로, 로컬 시드는 버전 없는 반복 마이그레이션으로 두고 여러 번 실행돼도 결과가 같게 쓴다. `local` 프로필만 `db/local`을 읽고, 테스트는 `db/local`을 쓰지 않는다.
+- `R__seed_local.sql`은 시뮬레이터용으로 초기재고를 차 48대분으로 키운다. 새 LOT을 만들지 않고 INIT LOT의 수량을 키운다(`inventory`, `inventory_tx`도 같이 맞춘다).
 
 ## 4. 부품다있소 기능 요구사항
 
@@ -388,8 +405,8 @@ CREATE TABLE business_clock (
 
 - **FR-CLK-01** 시뮬레이터가 가상 1시간마다 `POST /api/sim/clock`으로 현재 가상 시각과 배속을 보낸다. 부품다있소는 `business_clock`을 갱신하고 `CLOCK` 이벤트를 방송한다.
 - **FR-CLK-02** 시각은 되돌리지 않는다. `POST /api/sim/clock`에 현재보다 이른 시각이 오면 400 `CLOCK_BACKWARD`.
-- **FR-CLK-03** 가상 시각이 00·06·12·18시 경계를 넘으면 `POST /api/sim/clock` 처리 안에서 MRP를 **동기로** 실행한 뒤 응답한다(4.3). 경계 판정은 업무 시계가 아니라 **직전 `POST /api/sim/clock` 호출의 시각**과 이번 호출의 시각을 비교한다(`X-Sim-Time` 헤더가 시계를 먼저 전진시켜도 트리거를 놓치지 않는다). 응답은 항상 200이고 MRP를 실행했으면 `mrp: {runNo, status}`를 담는다(실행하지 않았으면 `null`). MRP가 실패해도 200이며 실패는 `mrp_run`에만 남긴다. 수동 실행과 겹쳐 `MRP_RUNNING`이면 시계 쪽 실행은 건너뛰고 로그를 남긴다.
-- **FR-CLK-04** 시뮬레이터의 모든 호출에는 `X-Sim-Time` 헤더(가상 시각)가 붙는다. 부품다있소의 필터가 이 값으로 업무 시계를 전진시킨다. 현재보다 이른 값은 무시한다(에러 아님). 정각의 `POST /api/sim/clock`은 `CLOCK` 방송과 MRP 트리거용으로 유지한다.
+- **FR-CLK-03** 가상 시각이 00·06·12·18시 경계를 넘으면 `POST /api/sim/clock` 처리 안에서 MRP를 **동기로** 실행한 뒤 응답한다(4.3). 경계 판정은 업무 시계가 아니라 **직전 `POST /api/sim/clock` 호출의 시각**과 이번 호출의 시각을 비교한다(`X-Sim-Time` 헤더가 시계를 먼저 전진시켜도 트리거를 놓치지 않는다). 응답은 항상 200이고 MRP를 실행했으면 `mrp: {runNo, status}`를 담는다(실행하지 않았으면 `null`). MRP가 실패해도 200이며 실패는 `mrp_run`에만 남긴다. 수동 실행과 겹쳐 `MRP_RUNNING`이면 시계 쪽 실행은 건너뛰고 로그를 남긴다. 판정 규칙은 "직전 시각 < 경계 ≤ 이번 시각"이고, 한 번에 경계를 여러 개 넘어도 한 번만 실행한다(기준 시각은 이번 호출의 시각). 첫 호출의 직전 시각은 시드 값(`2026-12-01T06:00`)이다. `partflow.mrp.enabled=false`면 시계 트리거를 하지 않는다.
+- **FR-CLK-04** 시뮬레이터의 모든 호출에는 `X-Sim-Time` 헤더(가상 시각)가 붙는다. 부품다있소의 필터가 이 값으로 업무 시계를 전진시킨다. 현재보다 이른 값은 무시한다(에러 아님). 정각의 `POST /api/sim/clock`은 `CLOCK` 방송과 MRP 트리거용으로 유지한다. 헤더 형식이 틀리면 400 `VALIDATION_FAILED`.
 
 ### 4.2 품목·BOM
 
@@ -403,7 +420,7 @@ CREATE TABLE business_clock (
 
 ### 4.3 MRP
 
-- **FR-MRP-01** 실행: 수동 `POST /api/mrp/runs` `{runNo?}` 또는 FR-CLK-03. `runNo`가 없으면 새 실행이고, 있으면 그 FAILED 실행을 재시작한다(FR-MRP-05. FAILED가 아니면 409 `INVALID_STATE`). 동시에 하나만 실행(이미 RUNNING이면 수동 실행은 409 `MRP_RUNNING`, 시계 트리거는 건너뜀).
+- **FR-MRP-01** 실행: 수동 `POST /api/mrp/runs` `{runNo?}` 또는 FR-CLK-03. `runNo`가 없으면 새 실행이고, 있으면 그 FAILED 실행을 재시작한다(FR-MRP-05. FAILED가 아니면 409 `INVALID_STATE`). 수동 실행의 기준 시각은 업무 시계의 현재 시각이다. 실행은 동기이고, 끝난 뒤 201로 실행 요약(`runNo`, `status`, `plannedOrderCount`, `lastError` 등)을 준다. 계산이 실패해도 201이며 `status`가 FAILED다. 동시에 하나만 실행(이미 RUNNING이면 수동 실행은 409 `MRP_RUNNING`, 시계 트리거는 건너뜀).
 - **FR-MRP-02** 대상: 상태 OPEN·IN\_PROGRESS이고 `due_at ≤ 기준시각 + horizon`(기본 72시간)인 생산계획. 계획별 남은 수량 = `qty − produced_qty`.
 - **FR-MRP-03** 계산 순서:
   1. 계획마다 사양의 옵션을 적용해 정전개하고, BUY 품목별 총소요 = 남은 수량 × `totalQty`를 합산한다. 품목별 `need_by` = 그 품목을 쓰는 계획 중 가장 이른 `due_at` − 24시간.
@@ -413,9 +430,10 @@ CREATE TABLE business_clock (
   5. `order_by = need_by − lead_time_hours`. 현재 시각보다 이르면 현재 시각으로 바꾸고 `late = true`.
   6. horizon 안의 소요를 품목당 한 버킷으로 합치는 것은 의도한 단순화다. README에 한계로 적고, 시간대별 버킷은 확장 과제로 둔다.
   7. `mrp_result`에는 총소요가 0보다 큰 BUY 품목만 저장한다(발주량이 0인 행도 포함).
+  8. BOM 전개의 기준일은 기준 시각의 날짜다. 발주량이 0이면 `order_by`는 비운다.
 - **FR-MRP-04** 계산 로직은 DB에 의존하지 않는 순수 클래스 `MrpCalculator`로 만들고 단위 테스트한다. 배치는 입출력만 담당한다.
-- **FR-MRP-05** Spring Batch `mrpJob`: Step 1 계획 읽기·전개·총소요 집계, Step 2 품목별 네팅(chunk 500) → `mrp_result` 저장, Step 3 자동 발주. JobParameter `runNo`, `baseAt`. 실패하면 `mrp_run.status = FAILED`, 같은 `runNo`로 재시작 가능(`POST /api/mrp/runs`에 `runNo`를 넣어 호출). 재시작은 FAILED 행을 재사용한다: RUNNING으로 바꾸고 그 실행의 기존 `mrp_result`를 지운 뒤 처음부터 다시 계산한다.
-- **FR-MRP-06** 자동 발주(`partflow.mrp.auto-release=true`): 발주량 > 0인 품목마다 기본 협력사로 PO를 CREATED로 만들고 곧바로 SENT로 바꾼다. PO의 `late`에는 계산 결과의 `late`를 저장한다. SENT가 되면 Outbox `PURCHASE_ORDER`를 적재하고 `PO_SENT` 이벤트를 보낸다. `auto-release=false`면 CREATED로 두고 `POST /api/purchase-orders/{poNo}/send`(FR-PO-04)로 보낸다.
+- **FR-MRP-05** Spring Batch `mrpJob`: Step 1 계획 읽기·전개·총소요 집계, Step 2 품목별 네팅(chunk 500) → `mrp_result` 저장, Step 3 자동 발주. JobParameter `runNo`, `baseAt`. 실패하면 `mrp_run.status = FAILED`, 같은 `runNo`로 재시작 가능(`POST /api/mrp/runs`에 `runNo`를 넣어 호출). 재시작은 FAILED 행을 재사용한다: RUNNING으로 바꾸고 그 실행의 기존 `mrp_result`를 지운 뒤 처음부터 다시 계산한다. `mrp_run` 행은 같은 `runNo`를 재사용하되, Spring Batch에는 재시도마다 새 실행으로 등록한다(실패한 단계부터 이어 돌지 않게). 실패 사유는 `mrp_run.last_error`에 남긴다. 실행 중 앱이 죽어 RUNNING으로 남은 행은 앱 시작 때 FAILED로 바꾼다. 이 정리는 부품다있소 API가 **단일 인스턴스**로 뜬다는 전제다(여러 인스턴스면 다른 인스턴스가 돌리는 실행을 FAILED로 만들 수 있다).
+- **FR-MRP-06** 자동 발주(`partflow.mrp.auto-release=true`): 발주량 > 0인 품목마다 기본 협력사로 PO를 CREATED로 만들고 곧바로 SENT로 바꾼다. PO의 `late`에는 계산 결과의 `late`를 저장한다. SENT가 되면 Outbox `PURCHASE_ORDER`를 적재하고 `PO_SENT` 이벤트를 보낸다. 발주를 만들기 전에 발주량 > 0인 전 품목의 기본 협력사와 단가를 먼저 검사한다. 하나라도 없으면 발주를 하나도 만들지 않고 실행을 FAILED로 하며, `last_error`에 문제 품목 코드를 남긴다. M2에서는 SENT 때 앱 내부 이벤트만 발행하고, Outbox 적재는 M5, `PO_SENT` 방송은 M6에서 붙인다. `auto-release=false`면 CREATED로 두고 `POST /api/purchase-orders/{poNo}/send`(FR-PO-04)로 보낸다.
 - **FR-MRP-07** 결과 조회: `GET /api/mrp/runs`, `GET /api/mrp/runs/{runNo}/results`.
 
 ### 4.4 발주·납품·입고
@@ -647,7 +665,7 @@ CREATE TABLE business_clock (
 | BOM | PUT·DELETE | `/api/boms/{id}` | 관리자 | FR-BOM-02·07 |
 | BOM | GET | `/api/boms/{itemCode}/explode?spec=&date=` | 관리자 | FR-BOM-04 |
 | BOM | GET | `/api/boms/{itemCode}/where-used` | 관리자 | FR-BOM-05 |
-| 계획 | POST | `/api/production-plans` | 시뮬레이터(딜러) | FR-SIM-10 |
+| 계획 | POST | `/api/production-plans` | 시뮬레이터(딜러) | FR-SIM-10 (M2에서 구현) |
 | 계획 | GET | `/api/production-plans?status=` | 관리자 | - |
 | MRP | POST | `/api/mrp/runs` | 관리자 | FR-MRP-01 |
 | MRP | GET | `/api/mrp/runs`, `/api/mrp/runs/{runNo}/results` | 관리자 | FR-MRP-07 |
@@ -797,7 +815,7 @@ POST /api/goods-receipts
 
 - [x] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/local` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
 - [x] **M1 마스터·BOM**: 마스터 엔티티 6개(`Supplier`, `Item`, `ItemSupplier`, `Spec`, `SpecOption`, `Bom`. 나머지 엔티티는 각 마일스톤에서), `V2__seed.sql`(3.3), FR-BOM-01\~07, 에러 형식(7.3), `business_clock`을 읽기만 하는 `BusinessClock`(갱신과 API는 M2). 완료: `DA1-PRM` 정전개에 P-LEA는 있고 P-FAB는 없음, LLC가 FR-BOM-07과 일치, 순환 BOM 등록 시 400.
-- [ ] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작. 완료: 9.2 골든 테스트 통과.
+- [ ] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작, 생산계획 등록·조회 API, 번호 생성기, `PurchaseOrder`의 생성과 SENT 전환(나머지 전이는 M3), `partflow.mrp.enabled`. 완료: 9.2 골든 테스트 통과.
 - [ ] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
 - [ ] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.
 - [ ] **M5 ERP 연계**: `mock-erp` 앱, Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 완료: 8.1 연계 테스트 통과.
