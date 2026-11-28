@@ -107,6 +107,31 @@ public class PurchaseOrder {
         return new PurchaseOrderSentEvent(poNo, supplierId, itemId, qty, needBy);
     }
 
+    /** SENT → ACKED (협력사 확인). */
+    public void ack() {
+        throw new UnsupportedOperationException("아직 구현하지 않음");
+    }
+
+    /** ACKED·PARTIAL → SHIPPED (납품 등록). */
+    public void ship() {
+        throw new UnsupportedOperationException("아직 구현하지 않음");
+    }
+
+    /** 입고: 합격 수량만 더하고, 잔량이 0이면 RECEIVED, 남으면 PARTIAL. */
+    public void receive(int passQty) {
+        throw new UnsupportedOperationException("아직 구현하지 않음");
+    }
+
+    /** CREATED·SENT → CANCELED. SENT에서 취소했으면 ERP에 알릴 이벤트를 돌려준다. */
+    public java.util.Optional<PurchaseOrderCanceledEvent> cancel() {
+        throw new UnsupportedOperationException("아직 구현하지 않음");
+    }
+
+    /** 아직 입고되지 않은 수량. */
+    public int remainingQty() {
+        return qty - receivedQty;
+    }
+
     public Long getId() {
         return id;
     }
