@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.trace.infra.TraceMapper">
+
+    <!-- 정방향 추적(FR-TRC-01). idx_lc_lot (lot_id, vehicle_id) 인덱스를 탄다. -->
+    <select id="findVehiclesByLot" resultType="com.daun.partflow.trace.infra.TraceMapper$VehicleRow">
+        SELECT v.vin AS vin, s.spec_code AS specCode, v.produced_at AS producedAt, SUM(lc.qty) AS qty
+        FROM lot_consumption lc
+        JOIN vehicle v ON v.id = lc.vehicle_id
+        JOIN spec s ON s.id = v.spec_id
+        WHERE lc.lot_id = #{lotId}
+        GROUP BY v.id, v.vin, s.spec_code, v.produced_at
+        ORDER BY v.produced_at, v.id
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countVehiclesByLot" resultType="long">
+        SELECT COUNT(DISTINCT lc.vehicle_id) FROM lot_consumption lc WHERE lc.lot_id = #{lotId}
+    </select>
+
+    <select id="findVinsByLot" resultType="string">
+        SELECT v.vin
+        FROM lot_consumption lc
+        JOIN vehicle v ON v.id = lc.vehicle_id
+        WHERE lc.lot_id = #{lotId}
+        GROUP BY v.id, v.vin, v.produced_at
+        ORDER BY v.produced_at, v.id
+        LIMIT #{limit}
+    </select>
+
+    <!-- 역방향 추적(FR-TRC-02): 품목·LOT·협력사·입고일·수량 -->
+    <select id="findLotsByVehicle" resultType="com.daun.partflow.trace.infra.TraceMapper$LotRow">
+        SELECT i.item_code AS itemCode, i.name AS itemName, l.lot_no AS lotNo, s.supplier_code AS supplierCode,
+               l.received_at AS receivedAt, lc.qty AS qty
+        FROM lot_consumption lc
+        JOIN lot l ON l.id = lc.lot_id
+        JOIN item i ON i.id = lc.item_id
+        LEFT JOIN supplier s ON s.id = l.supplier_id
+        WHERE lc.vehicle_id = #{vehicleId}
+        ORDER BY i.item_code, l.received_at, l.id
+    </select>
+</mapper>
