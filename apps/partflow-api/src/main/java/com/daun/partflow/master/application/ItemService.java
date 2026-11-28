@@ -7,12 +7,14 @@ import com.daun.partflow.master.api.ItemCreateRequest;
 import com.daun.partflow.master.api.ItemResponse;
 import com.daun.partflow.master.api.ItemUpdateRequest;
 import com.daun.partflow.master.domain.Item;
+import com.daun.partflow.master.domain.ItemRegisteredEvent;
 import com.daun.partflow.master.domain.ItemUsageChecker;
 import com.daun.partflow.master.domain.Supplier;
 import com.daun.partflow.master.infra.ItemRepository;
 import com.daun.partflow.master.infra.SupplierRepository;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,12 +27,14 @@ public class ItemService {
     private final ItemRepository itemRepository;
     private final SupplierRepository supplierRepository;
     private final ItemUsageChecker itemUsageChecker;
+    private final ApplicationEventPublisher events;
 
     public ItemService(ItemRepository itemRepository, SupplierRepository supplierRepository,
-            ItemUsageChecker itemUsageChecker) {
+            ItemUsageChecker itemUsageChecker, ApplicationEventPublisher events) {
         this.itemRepository = itemRepository;
         this.supplierRepository = supplierRepository;
         this.itemUsageChecker = itemUsageChecker;
+        this.events = events;
     }
 
     public PageResponse<ItemResponse> list(int page, int size) {
@@ -51,6 +55,8 @@ public class ItemService {
                 request.procurementType(), request.leadTimeHours(), request.safetyStock(), request.lotSize(),
                 supplier == null ? null : supplier.getId());
         itemRepository.save(item);
+        // 같은 트랜잭션 안에서 전달된다. BUY 품목이면 inventory가 재고 0인 행을 만든다(FR-BOM-01).
+        events.publishEvent(new ItemRegisteredEvent(item.getId(), item.getItemCode(), item.getProcurementType()));
         return ItemResponse.of(item, request.defaultSupplierCode());
     }
 
