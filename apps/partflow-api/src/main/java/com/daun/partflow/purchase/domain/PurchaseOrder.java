@@ -122,6 +122,11 @@ public class PurchaseOrder {
         transitionTo(PoStatus.SHIPPED, "납품 등록");
     }
 
+    /** 납품을 등록할 수 있는 상태인지만 확인한다(상태는 바꾸지 않는다). 아니면 409 INVALID_STATE. */
+    public void requireShippable() {
+        requireTransition(PoStatus.SHIPPED, "납품 등록");
+    }
+
     /** 입고: 합격 수량만 더하고, 잔량이 0이면 RECEIVED, 남으면 PARTIAL. */
     public void receive(int passQty) {
         PoStatus next = receivedQty + passQty >= qty ? PoStatus.RECEIVED : PoStatus.PARTIAL;
@@ -140,11 +145,15 @@ public class PurchaseOrder {
 
     /** 전이표에 있는 전이만 한다. 없으면 409 INVALID_STATE. */
     private void transitionTo(PoStatus next, String action) {
+        requireTransition(next, action);
+        status = next;
+    }
+
+    private void requireTransition(PoStatus next, String action) {
         if (!status.canTransitionTo(next)) {
             throw new BusinessException(ErrorCode.INVALID_STATE,
                     "발주 " + poNo + "은(는) " + status + " 상태라 " + action + "할 수 없습니다");
         }
-        status = next;
     }
 
     /** 아직 입고되지 않은 수량. */

@@ -32,4 +32,13 @@ public abstract class IntegrationTest {
     protected void flush() {
         entityManager.flush();
     }
+
+    /**
+     * JDBC로 직접 데이터를 고친 뒤 부른다. JPA가 기억하고 있는 엔티티를 비워, 다음 조회가 DB를 다시 읽게 한다.
+     * (실제 요청은 요청마다 새로 읽으므로 테스트에서만 필요하다.)
+     */
+    protected void flushAndClear() {
+        entityManager.flush();
+        entityManager.clear();
+    }
 }
