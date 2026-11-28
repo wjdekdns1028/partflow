@@ -49,6 +49,18 @@ public class Inventory {
         onHandQty += qty;
     }
 
+    /** 재고를 줄인다. 음수가 되는 요청은 버그이므로 예외다(DB의 CHECK 제약이 마지막 안전장치). */
+    public void decrease(int qty) {
+        if (qty <= 0) {
+            throw new IllegalArgumentException("줄일 수량은 1 이상이어야 합니다: " + qty);
+        }
+        if (qty > onHandQty) {
+            throw new IllegalStateException(
+                    "재고가 음수가 됩니다: itemId=" + itemId + ", 현재고=" + onHandQty + ", 요청=" + qty);
+        }
+        onHandQty -= qty;
+    }
+
     public Long getId() {
         return id;
     }

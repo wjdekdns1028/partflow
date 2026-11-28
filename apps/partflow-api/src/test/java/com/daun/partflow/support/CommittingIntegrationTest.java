@@ -16,7 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import({TestcontainersConfig.class, DbReset.class})
+@Import({TestcontainersConfig.class, DbReset.class, EventCollector.class})
 public abstract class CommittingIntegrationTest {
 
     @Autowired
@@ -28,9 +28,13 @@ public abstract class CommittingIntegrationTest {
     @Autowired
     protected DbReset dbReset;
 
+    @Autowired
+    protected EventCollector eventCollector;
+
     @BeforeEach
     void resetBefore() {
         dbReset.toSeed();
+        eventCollector.clear();
     }
 
     @AfterEach
