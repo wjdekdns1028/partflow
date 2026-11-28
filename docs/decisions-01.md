@@ -182,3 +182,18 @@ clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. �
 - **자동 발주 사전 검사**: 전 품목의 기본 협력사·단가를 먼저 검사. 하나라도 없으면 발주 0건, 실행 FAILED, `last_error`에 품목 코드.
 - **`partflow.mrp.enabled`**: M2에서 넣는다.
 - **생산계획 API**: M2에서 구현한다.
+
+## 추가 결정 7 (M3 계획)
+
+- **DDL 추가**: `goods_receipt.on_hand_after`(V5).
+- **`inventory` 패키지**: `Inventory`, `Lot`, `InventoryTx`를 둔다. `Delivery`는 `purchase`, 입고는 `receiving`.
+- **수동 발주**: `order_by`·`late`는 MRP와 같은 규칙. 발주할 수 없는 품목은 409 `ITEM_NOT_ORDERABLE`(요청 형식이 아니라 데이터 상태 문제).
+- **조회의 `status`**: 여러 개를 받는다.
+- **멱등 재요청**: 핵심 값을 비교한다. 납품은 `poNo`·`qty`, 입고는 `passQty`·`failQty`가 같으면 200 + 같은 본문, 다르면 409 `IDEMPOTENCY_CONFLICT`.
+- **동시 중복 요청**: 납품 등록은 발주 행을, 입고는 납품 행을 먼저 잠근 뒤 기존 건을 확인한다.
+- **잠금 순서**: delivery → purchase_order → inventory → lot.
+- **`inventory` 행**: BUY 품목을 등록할 때 재고 0으로 만든다. 입고는 행이 있다고 보고 잠그기만 한다.
+- **합격 0건 입고**: LOT과 `inventory_tx`를 만들지 않는다.
+- **납품 지연**: `newEta`는 기존 eta보다 늦어야 한다.
+- **연계와 방송**: 앱 내부 이벤트만 발행한다(Outbox는 M5, WebSocket은 M6).
+- **낙관적 락 구현**: M9에서 만든다. M3는 전략 인터페이스와 비관적 락만.
