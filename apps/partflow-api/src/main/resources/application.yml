@@ -18,6 +18,12 @@ spring:
   flyway:
     locations: classpath:db/migration
 
+# MyBatis는 재귀 전개·집계·추적 조회에 쓴다(JPA는 마스터·단건).
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
 management:
   endpoints:
     web:

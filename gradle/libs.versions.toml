@@ -4,9 +4,11 @@
 spring-boot = "3.5.16"
 spring-dependency-management = "1.1.7"
 springdoc = "2.10.1"
+mybatis-spring-boot = "3.0.5"
 
 [libraries]
 springdoc-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
+mybatis-spring-boot = { module = "org.mybatis.spring.boot:mybatis-spring-boot-starter", version.ref = "mybatis-spring-boot" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
