@@ -58,6 +58,7 @@ class SchemaMigrationTest {
         assertThat(columnsOf("interface_outbox")).contains("locked_until");
         assertThat(columnsOf("business_clock")).contains("last_clock_at");
         assertThat(columnsOf("mrp_run")).contains("last_error");
+        assertThat(columnsOf("goods_receipt")).contains("on_hand_after");
     }
 
     @Test

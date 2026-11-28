@@ -17,6 +17,13 @@ public class DbReset {
     }
 
     public void toSeed() {
+        // 입고·납품·발주와 그로 생긴 LOT·재고 이력을 지우고, 재고를 시드(INIT LOT) 값으로 되돌린다.
+        jdbc.update("DELETE FROM goods_receipt");
+        jdbc.update("DELETE FROM delivery");
+        jdbc.update("DELETE FROM inventory_tx WHERE ref_type <> 'INIT'");
+        jdbc.update("DELETE FROM lot WHERE lot_no NOT LIKE '%-INIT-001'");
+        jdbc.update("UPDATE lot SET remaining_qty = received_qty, status = 'AVAILABLE'");
+        jdbc.update("UPDATE inventory inv JOIN lot l ON l.item_id = inv.item_id SET inv.on_hand_qty = l.received_qty");
         jdbc.update("DELETE FROM purchase_order");
         jdbc.update("DELETE FROM mrp_result");
         jdbc.update("DELETE FROM mrp_run");
