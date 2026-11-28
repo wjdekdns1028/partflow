@@ -31,6 +31,12 @@ public class BusinessException extends RuntimeException {
                 Map.of("fields", Map.of(field, message)));
     }
 
+    /** 코드 중복(품목·협력사·사양 공통). details에 필드명과 값을 담는다. */
+    public static BusinessException duplicateCode(String field, String value) {
+        return new BusinessException(ErrorCode.DUPLICATE_CODE, ErrorCode.DUPLICATE_CODE.defaultMessage(),
+                Map.of("field", field, "value", value));
+    }
+
     public ErrorCode code() {
         return code;
     }

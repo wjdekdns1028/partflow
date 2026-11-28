@@ -33,6 +33,8 @@ public class BomService {
     public BomResponse create(BomCreateRequest request) {
         Item parent = findItem(request.parentItemCode());
         Item child = findItem(request.childItemCode());
+        requireActive(parent);
+        requireActive(child);
         String optionCode = blankToNull(request.optionCode());
         Bom bom = Bom.create(parent.getId(), child.getId(), request.qtyPer(), optionCode,
                 request.validFrom(), request.validTo());
@@ -83,6 +85,14 @@ public class BomService {
             }
         }
         itemRepository.flush();
+    }
+
+    /** 비활성 품목은 부모로도 자식으로도 등록할 수 없다(FR-BOM-02). */
+    private void requireActive(Item item) {
+        if (!item.isActive()) {
+            throw new BusinessException(ErrorCode.ITEM_INACTIVE, ErrorCode.ITEM_INACTIVE.defaultMessage(),
+                    Map.of("itemCode", item.getItemCode()));
+        }
     }
 
     private void validatePeriod(LocalDate validFrom, LocalDate validTo) {

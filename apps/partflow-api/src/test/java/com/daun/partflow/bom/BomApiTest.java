@@ -155,6 +155,30 @@ class BomApiTest extends IntegrationTest {
     }
 
     @Test
+    void 자식이_비활성_품목이면_409_ITEM_INACTIVE다() throws Exception {
+        createItem("P-WPR", "PART");
+        mvc.perform(delete("/api/items/P-WPR")).andExpect(status().isNoContent());
+
+        postBom("A-DOOR", "P-WPR", 1, null, "2026-01-01")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ITEM_INACTIVE"))
+                .andExpect(jsonPath("$.details.itemCode").value("P-WPR"));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM bom", Integer.class)).isEqualTo(11);
+    }
+
+    @Test
+    void 부모가_비활성_품목이면_409_ITEM_INACTIVE다() throws Exception {
+        createItem("A-OLD", "ASSY");
+        mvc.perform(delete("/api/items/A-OLD")).andExpect(status().isNoContent());
+
+        postBom("A-OLD", "P-TIR", 1, null, "2026-01-01")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ITEM_INACTIVE"))
+                .andExpect(jsonPath("$.details.itemCode").value("A-OLD"));
+    }
+
+    @Test
     void 수량이_1보다_작으면_400이다() throws Exception {
         postBom("V-DA1", "P-TIR", 0, "SPORT", "2026-01-01")
                 .andExpect(status().isBadRequest())

@@ -44,7 +44,7 @@ public class ItemService {
     @Transactional
     public ItemResponse create(ItemCreateRequest request) {
         if (itemRepository.existsByItemCode(request.itemCode())) {
-            throw BusinessException.invalidField("itemCode", "이미 있는 품목코드입니다");
+            throw BusinessException.duplicateCode("itemCode", request.itemCode());
         }
         Supplier supplier = findSupplier(request.defaultSupplierCode());
         Item item = Item.create(request.itemCode(), request.shortCode(), request.name(), request.itemType(),

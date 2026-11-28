@@ -67,11 +67,26 @@ class ItemApiTest extends IntegrationTest {
     }
 
     @Test
-    void 이미_있는_품목코드면_400이다() throws Exception {
+    void 이미_있는_품목코드면_409_DUPLICATE_CODE다() throws Exception {
         mvc.perform(post("/api/items").contentType(MediaType.APPLICATION_JSON)
                         .content(NEW_PART.replace("P-WPR", "P-MTR")))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_CODE"))
+                .andExpect(jsonPath("$.details.field").value("itemCode"))
+                .andExpect(jsonPath("$.details.value").value("P-MTR"));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM item", Integer.class)).isEqualTo(10);
+    }
+
+    @Test
+    void 비활성화한_품목의_코드도_다시_쓸_수_없다() throws Exception {
+        mvc.perform(post("/api/items").contentType(MediaType.APPLICATION_JSON).content(NEW_PART))
+                .andExpect(status().isCreated());
+        mvc.perform(delete("/api/items/P-WPR")).andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/items").contentType(MediaType.APPLICATION_JSON).content(NEW_PART))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_CODE"));
     }
 
     @Test

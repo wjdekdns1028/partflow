@@ -393,11 +393,11 @@ CREATE TABLE business_clock (
 
 ### 4.2 품목·BOM
 
-- **FR-BOM-01** 품목 등록·수정·비활성화. 코드 접두사는 FG `V-`, ASSY `A-`, PART `P-`. BOM에 쓰이는 품목은 비활성화할 수 없다(409 `ITEM_IN_USE`). `DELETE /api/items/{itemCode}`는 삭제가 아니라 비활성화다.
-- **FR-BOM-02** BOM 등록 검증: 부모 ≠ 자식, `qty_per ≥ 1`, 같은 부모·자식·옵션의 유효기간 겹침 금지(409 `BOM_OVERLAP`). 수정 `PUT /api/boms/{id}`는 `qty_per`, `valid_to`만 바꿀 수 있고 같은 검증을 한다. 부모·자식·옵션을 바꾸려면 삭제 후 다시 등록한다.
-- **FR-BOM-03** 순환 참조 금지: 새 자식에서 정전개했을 때 부모가 나오면 400 `BOM_CYCLE`. 최대 깊이 10, 넘으면 400 `BOM_TOO_DEEP`. 깊이는 최상위 품목을 레벨 0으로 셌을 때 가장 깊은 품목의 레벨이다. 부모와 자식이 같은 품목이면 `BOM_CYCLE`.
+- **FR-BOM-01** 품목 등록·수정·비활성화. 코드 접두사는 FG `V-`, ASSY `A-`, PART `P-`. BOM에 쓰이는 품목은 비활성화할 수 없다(409 `ITEM_IN_USE`). `DELETE /api/items/{itemCode}`는 삭제가 아니라 비활성화다. 이미 있는 품목코드로 등록하면 409 `DUPLICATE_CODE`(비활성 품목의 코드도 다시 쓸 수 없다). 수정은 이름·리드타임·안전재고·발주단위·기본 협력사만 되고 코드와 유형은 바꿀 수 없다.
+- **FR-BOM-02** BOM 등록 검증: 부모 ≠ 자식, `qty_per ≥ 1`, 부모와 자식 모두 활성 품목(비활성이면 409 `ITEM_INACTIVE`), 같은 부모·자식·옵션의 유효기간 겹침 금지(409 `BOM_OVERLAP`). 수정 `PUT /api/boms/{id}`는 `qty_per`, `valid_to`만 바꿀 수 있고 같은 검증을 한다. 부모·자식·옵션을 바꾸려면 삭제 후 다시 등록한다.
+- **FR-BOM-03** 순환 참조 금지: 새 자식에서 정전개했을 때 부모가 나오면 400 `BOM_CYCLE`. 최대 깊이 10, 넘으면 400 `BOM_TOO_DEEP`. 순환과 깊이는 LLC와 마찬가지로 유효기간·옵션과 관계없이 모든 BOM 행으로 판정한다. 깊이는 최상위 품목을 레벨 0으로 셌을 때 가장 깊은 품목의 레벨이다. 부모와 자식이 같은 품목이면 `BOM_CYCLE`.
 - **FR-BOM-04** 정전개 `GET /api/boms/{itemCode}/explode?spec=&date=`: MySQL `WITH RECURSIVE`(MyBatis)로 조회. 응답은 트리 구조이고 노드마다 `level`, `qtyPer`, `totalQty`(루트 1개 기준 누적)를 담는다.
-- **FR-BOM-05** 역전개 `GET /api/boms/{itemCode}/where-used`: 이 품목을 쓰는 상위 품목을 최상위까지. 응답은 트리가 아니라 평면 목록이고, 같은 품목이 여러 경로로 쓰이면 경로마다 한 행을 준다. 행마다 `level`(직접 상위가 1), `qtyPer`, `totalQty`(그 상위 품목 1개에 들어가는 수량), `optionCode`, `path`를 담는다. 기준일은 업무 시각의 오늘이다.
+- **FR-BOM-05** 역전개 `GET /api/boms/{itemCode}/where-used`: 이 품목을 쓰는 상위 품목을 최상위까지. 응답은 트리가 아니라 평면 목록이고, 같은 품목이 여러 경로로 쓰이면 경로마다 한 행을 준다. 행마다 `level`(직접 상위가 1), `qtyPer`, `totalQty`(그 상위 품목 1개에 들어가는 수량), `optionCode`, `path`(예: `P-BLT < A-SEAT < V-DA1`)를 담는다. `qtyPer`와 `optionCode`는 경로의 마지막 연결(그 상위 품목 바로 아래) 값이다. 기준일은 업무 시각의 오늘이다.
 - **FR-BOM-06** 적용 규칙: `valid_from ≤ 기준일 < valid_to`인 행만, 옵션은 `option_code IS NULL` 또는 사양의 `spec_option`에 있는 것만. `spec`을 안 주면 모든 옵션을 포함해 보여주고 옵션 코드를 표시한다.
 - **FR-BOM-07** BOM이 바뀌면(등록·수정·삭제) 전체 LLC를 같은 트랜잭션에서 다시 계산한다. 시드 기준 결과: V-DA1 0, A-SEAT·A-DOOR·P-TIR 1, 나머지 2(P-BLT는 레벨 1과 2에 모두 나오므로 2). LLC는 유효기간·옵션과 관계없이 모든 BOM 행으로 계산한다(기준일에 따라 값이 바뀌지 않게).
 
@@ -716,7 +716,11 @@ POST /api/goods-receipts
 | 409 | `INVALID_STATE` | 허용되지 않은 상태 전이 |
 | 409 | `INSUFFICIENT_STOCK`, `NO_OPEN_PLAN` | 생산 불가 |
 | 409 | `MRP_RUNNING`, `ITEM_IN_USE`, `BOM_OVERLAP`, `ISSUE_ALREADY_OPEN` | 충돌 |
+| 409 | `DUPLICATE_CODE` | 품목·협력사·사양 코드 중복. `details`에 `field`(필드명)와 `value`(값) |
+| 409 | `ITEM_INACTIVE` | 비활성 품목을 BOM의 부모나 자식으로 등록. `details.itemCode` |
 | 503 | `CONCURRENCY_RETRY_EXHAUSTED` | 낙관적 락 재시도 3회 실패(낙관적 락 전략으로 비교 측정할 때만 발생) |
+
+| 500 | `INTERNAL_ERROR` | 예상 못 한 서버 오류. 응답에는 예외 메시지와 스택을 넣지 않고 로그에만 남긴다 |
 
 `QTY_MISMATCH`는 입고의 `passQty + failQty ≠ 납품 수량`과 납품의 출하 가능 잔량 초과에 쓴다.
 

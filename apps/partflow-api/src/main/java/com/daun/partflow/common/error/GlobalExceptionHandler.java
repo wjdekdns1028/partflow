@@ -61,6 +61,7 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.NOT_FOUND, ErrorCode.NOT_FOUND.defaultMessage(), Map.of());
     }
 
+    /** 예상 못 한 오류. 예외 메시지와 스택은 로그에만 남기고 응답에는 넣지 않는다. */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
         log.error("처리하지 못한 예외", e);
