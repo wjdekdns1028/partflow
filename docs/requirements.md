@@ -777,6 +777,7 @@ POST /api/goods-receipts
 - 현재 시각은 `BusinessClock`만 쓴다. `LocalDateTime.now()` 직접 호출 금지(실제 시각이 필요한 Outbox·감사 컬럼은 `java.time.Clock` 빈 주입).
 - 커밋 메시지는 Conventional Commits(`feat(mrp): …`). 타입·스코프는 영문, 제목과 본문은 한국어로 쓴다. AI 도구 표시(Co-Authored-By 등)는 넣지 않는다.
 - 브랜치: `main`(안정) ← `develop`(통합) ← 기능 브랜치(`feat/…`, `fix/…`, `chore/…`, `docs/…`). 기능 브랜치는 `develop`에서 만들어 PR로 `develop`에 머지한다. 마일스톤이 끝나면 `develop`을 PR로 `main`에 머지한다. `main`과 `develop`에 직접 커밋하지 않는다.
+- 이슈: 작업을 시작하기 전에 GitHub 이슈를 만든다(할 일과 완료 기준을 적는다). 브랜치 이름에 이슈 번호를 넣고(`feat/15-clock-api`), PR 본문에 `Closes #번호`를 적는다. 기능 PR은 `develop`으로 들어가 이슈가 자동으로 닫히지 않으므로, PR이 머지되면 이슈를 직접 닫는다. 마일스톤 하나에 PR이 여러 개면 PR마다 이슈를 하나씩 만든다.
 
 ### 8.5 실행 환경
 
@@ -856,6 +857,7 @@ POST /api/goods-receipts
 - .env, application-local.yml, application-prod.yml은 커밋하지 않는다.
 - 커밋 메시지는 한국어(Conventional Commits 타입은 영문). AI 도구 표시는 넣지 않는다.
 - 브랜치는 develop에서 기능 브랜치를 만들어 PR로 머지한다. main·develop에 직접 커밋하지 않는다. 푸시는 먼저 물어본다.
+- 작업 전에 이슈를 만들고(할 일, 완료 기준), 브랜치 이름과 PR에 이슈 번호를 넣는다. PR이 머지되면 이슈를 닫는다.
 ```
 
 ## 10. 효과 측정: 부품다있소가 있을 때와 없을 때
