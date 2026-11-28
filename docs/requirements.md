@@ -784,7 +784,7 @@ POST /api/goods-receipts
 
 ### 9.1 마일스톤
 
-- [ ] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/dev` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
+- [x] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/dev` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
 - [ ] **M1 마스터·BOM**: 엔티티, `V2__seed.sql`(3.3), FR-BOM-01\~07. 완료: `DA1-PRM` 정전개에 P-LEA는 있고 P-FAB는 없음, LLC가 FR-BOM-07과 일치, 순환 BOM 등록 시 400.
 - [ ] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작. 완료: 9.2 골든 테스트 통과.
 - [ ] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
