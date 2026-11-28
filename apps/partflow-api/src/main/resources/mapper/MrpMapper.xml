@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.mrp.infra.MrpMapper">
+
+    <select id="findOpenPlans" resultType="com.daun.partflow.mrp.infra.MrpRows$PlanDemand">
+        SELECT p.id AS planId, p.spec_id AS specId, s.fg_item_id AS fgItemId,
+               p.qty - p.produced_qty AS remainingQty, p.due_at AS dueAt
+        FROM production_plan p
+        JOIN spec s ON s.id = p.spec_id
+        WHERE p.status IN ('OPEN', 'IN_PROGRESS')
+          AND p.due_at &lt;= #{horizonEnd}
+          AND p.qty &gt; p.produced_qty
+        ORDER BY p.due_at, p.id
+    </select>
+
+    <!-- Step 1: 총소요와 need_by만 채워 넣는다. 나머지 값은 Step 2가 채운다. -->
+    <insert id="insertGross">
+        INSERT INTO mrp_result (mrp_run_id, item_id, low_level_code, gross_req, on_hand, scheduled_receipt,
+                                safety_stock, net_req, planned_qty, need_by, order_by, late)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{runId}, #{row.itemId}, #{row.lowLevelCode}, #{row.grossReq}, 0, 0, 0, 0, 0, #{row.needBy}, NULL, FALSE)
+        </foreach>
+    </insert>
+
+    <!--
+      Step 2 입력(페이지 단위). LLC 오름차순으로 읽는다.
+      입고예정 = 상태 SENT·ACKED·SHIPPED·PARTIAL인 발주의 (qty − received_qty) 합(FR-MRP-03).
+    -->
+    <select id="findNettingInputs" resultType="com.daun.partflow.mrp.infra.MrpRows$NettingInput">
+        SELECT r.id AS resultId, r.item_id AS itemId, i.low_level_code AS lowLevelCode,
+               i.lead_time_hours AS leadTimeHours, i.safety_stock AS safetyStock, i.lot_size AS lotSize,
+               r.gross_req AS grossReq, r.need_by AS needBy,
+               COALESCE(inv.on_hand_qty, 0) AS onHand,
+               COALESCE(po.open_qty, 0) AS scheduledReceipt
+        FROM mrp_result r
+        JOIN item i ON i.id = r.item_id
+        LEFT JOIN inventory inv ON inv.item_id = r.item_id
+        LEFT JOIN (
+            SELECT item_id, SUM(qty - received_qty) AS open_qty
+            FROM purchase_order
+            WHERE status IN ('SENT', 'ACKED', 'SHIPPED', 'PARTIAL')
+            GROUP BY item_id
+        ) po ON po.item_id = r.item_id
+        WHERE r.mrp_run_id = #{runId}
+        ORDER BY i.low_level_code, r.item_id
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <update id="updateNetted">
+        UPDATE mrp_result
+        SET on_hand = #{onHand}, scheduled_receipt = #{scheduledReceipt}, safety_stock = #{safetyStock},
+            net_req = #{netReq}, planned_qty = #{plannedQty}, order_by = #{orderBy}, late = #{late}
+        WHERE id = #{resultId}
+    </update>
+
+    <!-- Step 3 입력: 발주량이 있는 품목. 기본 협력사나 그 협력사의 단가가 없으면 supplierId·unitPrice가 NULL이다. -->
+    <select id="findReleaseCandidates" resultType="com.daun.partflow.mrp.infra.MrpRows$ReleaseCandidate">
+        SELECT i.id AS itemId, i.item_code AS itemCode, i.default_supplier_id AS supplierId,
+               isup.unit_price AS unitPrice, r.planned_qty AS plannedQty,
+               r.need_by AS needBy, r.order_by AS orderBy, r.late AS late
+        FROM mrp_result r
+        JOIN item i ON i.id = r.item_id
+        LEFT JOIN item_supplier isup ON isup.item_id = i.id AND isup.supplier_id = i.default_supplier_id
+        WHERE r.mrp_run_id = #{runId} AND r.planned_qty &gt; 0
+        ORDER BY r.low_level_code, i.item_code
+    </select>
+
+    <select id="countPlannedOrders" resultType="int">
+        SELECT COUNT(*) FROM mrp_result WHERE mrp_run_id = #{runId} AND planned_qty &gt; 0
+    </select>
+
+    <delete id="deleteResults">
+        DELETE FROM mrp_result WHERE mrp_run_id = #{runId}
+    </delete>
+
+    <select id="findResults" resultType="com.daun.partflow.mrp.infra.MrpRows$ResultRow">
+        SELECT i.item_code AS itemCode, i.name AS itemName, r.low_level_code AS lowLevelCode,
+               r.gross_req AS grossReq, r.on_hand AS onHand, r.scheduled_receipt AS scheduledReceipt,
+               r.safety_stock AS safetyStock, r.net_req AS netReq, r.planned_qty AS plannedQty,
+               r.need_by AS needBy, r.order_by AS orderBy, r.late AS late
+        FROM mrp_result r
+        JOIN item i ON i.id = r.item_id
+        WHERE r.mrp_run_id = #{runId}
+        ORDER BY r.low_level_code, i.item_code
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countResults" resultType="long">
+        SELECT COUNT(*) FROM mrp_result WHERE mrp_run_id = #{runId}
+    </select>
+</mapper>

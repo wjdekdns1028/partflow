@@ -17,6 +17,9 @@ public class DbReset {
     }
 
     public void toSeed() {
+        jdbc.update("DELETE FROM purchase_order");
+        jdbc.update("DELETE FROM mrp_result");
+        jdbc.update("DELETE FROM mrp_run");
         jdbc.update("DELETE FROM production_plan");
         jdbc.update("DELETE FROM number_sequence");
         jdbc.update("""

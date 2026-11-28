@@ -57,6 +57,15 @@ class SchemaMigrationTest {
         assertThat(columnsOf("quality_issue")).contains("disposition", "closed_at");
         assertThat(columnsOf("interface_outbox")).contains("locked_until");
         assertThat(columnsOf("business_clock")).contains("last_clock_at");
+        assertThat(columnsOf("mrp_run")).contains("last_error");
+    }
+
+    @Test
+    void 스프링_배치_메타_테이블_9개가_있다() {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'BATCH\\_%'",
+                Integer.class);
+        assertThat(count).isEqualTo(9);
     }
 
     @Test
