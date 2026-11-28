@@ -1,0 +1,4 @@
+# dev 프로필만 db/dev(시뮬레이터용 시드)를 읽는다. 테스트는 이 프로필을 쓰지 않는다.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev

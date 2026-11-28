@@ -1,0 +1,5 @@
+# 루트에서 `docker compose up`으로 실행한다. 실제 정의는 infra/에 둔다.
+include:
+  - path: infra/docker-compose.yml
+    project_directory: .
+    env_file: .env

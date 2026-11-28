@@ -1,0 +1,22 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: partflow-api
+  datasource:
+    url: ${PARTFLOW_DB_URL:jdbc:mysql://localhost:3306/partflow}
+    username: ${PARTFLOW_DB_USER:partflow}
+    password: ${PARTFLOW_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

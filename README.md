@@ -1,0 +1,25 @@
+# 부품다있소 (partflow)
+
+가상 자동차 회사 다운자동차의 부품 흐름(BOM → MRP → 발주·입고 → 생산 → LOT 추적 → ERP 연계)을 관리하는 백엔드 시스템.
+
+- 요구사항: [docs/requirements.md](docs/requirements.md)
+- 결정 기록: [docs/decisions-01.md](docs/decisions-01.md)
+
+## 실행
+
+```bash
+cp .env.example .env   # 비밀번호를 바꾼다
+docker compose up --build
+curl http://localhost:8080/actuator/health
+```
+
+## 빌드·테스트
+
+```bash
+./gradlew build        # Docker 필요(Testcontainers)
+```
+
+## 진행 상황
+
+- [x] M0 저장소·인프라
+- [ ] M1 마스터·BOM

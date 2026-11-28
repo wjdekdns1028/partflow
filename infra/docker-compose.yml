@@ -1,0 +1,39 @@
+# 경로는 저장소 루트 기준이다(루트 compose.yaml이 project_directory를 루트로 지정).
+# 마일스톤마다 서비스를 추가한다: mock-erp(M5), simulator(M7), world-3d(M8), prometheus·grafana(M9).
+services:
+  mysql:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      PARTFLOW_DB_PASSWORD: ${PARTFLOW_DB_PASSWORD}
+      ERP_DB_PASSWORD: ${ERP_DB_PASSWORD}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - ./infra/mysql/init:/docker-entrypoint-initdb.d:ro
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # 초기화 중인 임시 서버는 TCP를 받지 않으므로, 초기화가 끝나야 통과한다.
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -upartflow -p$$PARTFLOW_DB_PASSWORD -e 'SELECT 1' partflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  partflow-api:
+    build:
+      context: .
+      dockerfile: apps/partflow-api/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      PARTFLOW_DB_URL: jdbc:mysql://mysql:3306/partflow
+      PARTFLOW_DB_USER: partflow
+      PARTFLOW_DB_PASSWORD: ${PARTFLOW_DB_PASSWORD}
+    ports:
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql-data:

@@ -1,0 +1,73 @@
+package com.daun.partflow;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * M0 완료 기준: 실제 MySQL 8에서 Flyway 마이그레이션이 성공하고 앱이 UP으로 뜬다.
+ */
+@Testcontainers
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+class SchemaMigrationTest {
+
+    @Container
+    @ServiceConnection
+    static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    TestRestTemplate rest;
+
+    @Test
+    void 마이그레이션_후_요구사항_3_1의_테이블_24개가_있다() {
+        List<String> tables = jdbc.queryForList(
+                """
+                SELECT table_name FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'
+                ORDER BY table_name
+                """,
+                String.class);
+
+        assertThat(tables).containsExactly(
+                "bom", "business_clock", "delivery", "goods_receipt", "interface_log",
+                "interface_outbox", "inventory", "inventory_tx", "item", "item_supplier",
+                "line_status", "lot", "lot_consumption", "mrp_result", "mrp_run",
+                "production_plan", "purchase_order", "quality_issue", "service_claim",
+                "spec", "spec_option", "supplier", "supplier_notice", "vehicle");
+    }
+
+    @Test
+    void 결정_사항으로_추가한_컬럼이_있다() {
+        assertThat(columnsOf("purchase_order")).contains("urgent", "late");
+        assertThat(columnsOf("quality_issue")).contains("disposition", "closed_at");
+        assertThat(columnsOf("interface_outbox")).contains("locked_until");
+    }
+
+    @Test
+    void 헬스_체크가_UP이다() {
+        var response = rest.getForEntity("/actuator/health", String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains("\"status\":\"UP\"");
+    }
+
+    private List<String> columnsOf(String table) {
+        return jdbc.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?",
+                String.class, table);
+    }
+}
