@@ -339,7 +339,7 @@ CREATE TABLE business_clock (
 ALTER TABLE business_clock ADD COLUMN last_clock_at DATETIME NULL;   -- 직전 POST /api/sim/clock의 가상 시각
 CREATE TABLE number_sequence (
   seq_key VARCHAR(40) PRIMARY KEY,                 -- 예: PP-261201, PO-261201
-  last_value INT NOT NULL                          -- 행 잠금으로 하나씩 올린다
+  last_no INT NOT NULL                             -- 행 잠금으로 하나씩 올린다
 );
 
 -- V4 (M2): MRP 실패 사유, Spring Batch 메타 테이블(BATCH_*, 프레임워크 기본 스키마 그대로)
