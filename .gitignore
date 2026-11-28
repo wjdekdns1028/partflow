@@ -6,3 +6,7 @@ out/
 .DS_Store
 .env
 reports/
+
+# 환경별 설정 파일(접속 정보·비밀값). 예시는 *.yml.example로 커밋한다.
+**/application-local.yml
+**/application-prod.yml

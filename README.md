@@ -8,7 +8,7 @@
 ## 실행
 
 ```bash
-cp .env.example .env   # 비밀번호를 바꾼다
+cp .env.example .env   # 비밀번호를 바꾼다 (local 프로필로 뜬다)
 docker compose up --build
 curl http://localhost:8080/actuator/health
 ```

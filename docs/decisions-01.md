@@ -135,3 +135,10 @@ clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. �
 **해석 확정**
 - SHIPPED 상태의 추가 납품은 허용하지 않는다. 한 발주에 운송 중 납품은 1건이다. 납품 등록은 ACKED·PARTIAL에서만 되고, SHIPPED면 409 `INVALID_STATE`.
 - `quality_issue.disposition`·`closed_at` 컬럼, 생산 응답의 `specCode`, 협력사 발주 조회 응답의 `urgent`·`late`·출하 가능 잔량, `KPI` 이벤트 필드 이름, 스텝 간격 `1초 ÷ 배속`은 반영된 그대로 확정한다.
+
+## 추가 결정 2 (M0 이후 작업 방식)
+
+- **프로필과 설정 파일 (C4 수정)**: 프로필 이름을 `dev`에서 `local`로 바꾸고 `prod`를 둔다. Flyway 위치는 `db/migration`과 `db/local`. `application.yml`(공통, 커밋)과 `application-local.yml`·`application-prod.yml`(접속 정보·비밀값, 커밋 금지)로 나눈다.
+- **브랜치**: `main` ← `develop` ← 기능 브랜치. 기능 브랜치는 PR로 `develop`에, 마일스톤이 끝나면 `develop`을 PR로 `main`에 머지한다.
+- **커밋**: 메시지는 한국어, AI 도구 표시는 넣지 않는다. 푸시는 사용자 확인 후에 한다.
+- **CI/CD**: CI(빌드·테스트·이미지 빌드)만 한다. 배포는 범위에 없다.

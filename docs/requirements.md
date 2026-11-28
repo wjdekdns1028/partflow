@@ -374,8 +374,8 @@ CREATE TABLE business_clock (
 위 초기재고는 MRP 골든 테스트(9장)용이다.
 
 - 초기재고가 있는 품목마다 LOT을 1개 만든다: `{short_code}-INIT-001`, 기본 협력사, `goods_receipt_id` NULL, `received_at = 2026-12-01T00:00`, 상태 AVAILABLE. `inventory_tx`는 ADJUST(`ref_type = 'INIT'`)로 한 줄 남긴다.
-- Flyway 위치는 `db/migration`(`V1__schema.sql`, `V2__seed.sql`)과 `db/dev`(`V3__seed_dev.sql`)로 나눈다. `dev` 프로필만 `db/dev`를 읽고, 테스트는 `db/dev`를 쓰지 않는다.
-- `V3__seed_dev.sql`은 시뮬레이터용으로 초기재고를 차 48대분으로 키운다. 새 LOT을 만들지 않고 INIT LOT의 수량을 키운다(`inventory`, `inventory_tx`도 같이 맞춘다).
+- Flyway 위치는 `db/migration`(`V1__schema.sql`, `V2__seed.sql`)과 `db/local`(`V3__seed_local.sql`)로 나눈다. `local` 프로필만 `db/local`을 읽고, 테스트는 `db/local`을 쓰지 않는다.
+- `V3__seed_local.sql`은 시뮬레이터용으로 초기재고를 차 48대분으로 키운다. 새 LOT을 만들지 않고 INIT LOT의 수량을 키운다(`inventory`, `inventory_tx`도 같이 맞춘다).
 
 ## 4. 부품다있소 기능 요구사항
 
@@ -533,7 +533,7 @@ CREATE TABLE business_clock (
 | GET | `/sim/state` | 가상 시각, 배속, 라인 상태, 대기 작업 수, 협력사별 상태 |
 | PUT | `/sim/speed` | `{speed: 0\|1\|5\|20}` |
 | POST | `/sim/events` | 사건 수동 발생 |
-| POST | `/sim/reset` | 메모리 초기화 + 부품다있소 `POST /api/admin/reset`(dev 프로필만) 호출 |
+| POST | `/sim/reset` | 메모리 초기화 + 부품다있소 `POST /api/admin/reset`(local 프로필만) 호출 |
 | GET | `/sim/report?mode=`, `/sim/report/compare?at=` | 누적 KPI, 두 모드 비교(FR-KPI-10, M9) |
 
 3D 월드의 배속·사건 버튼은 이 API를 부른다(CORS는 `http://localhost:5173` 허용).
@@ -673,7 +673,7 @@ CREATE TABLE business_clock (
 | 연계 | GET | `/api/interfaces/outbox?status=`, `/api/interfaces/summary` | 관리자 | FR-ERP-05 |
 | 연계 | POST | `/api/interfaces/outbox/{id}/retry` | 관리자 | FR-ERP-05 |
 | 3D | GET | `/api/world/snapshot`, `/api/world/factory`, `/api/world/suppliers/{code}` | 3D 월드 | 6장 |
-| 개발 | POST | `/api/admin/reset` | 시뮬레이터 | dev 프로필에서만 노출 |
+| 개발 | POST | `/api/admin/reset` | 시뮬레이터 | local 프로필에서만 노출 |
 | 실시간 | WS | `/ws` (STOMP), 구독 `/topic/world` | 3D 월드 | 6.4 |
 
 ### 7.2 주요 요청·응답
@@ -768,15 +768,18 @@ POST /api/goods-receipts
 - JPA는 마스터·단건 처리, MyBatis는 재귀 전개·MRP 집계·추적 조회. MyBatis XML은 `resources/mapper/`.
 - 상태 전이는 Entity 메서드(`purchaseOrder.ship()`)로만 하고, 서비스에서 상태 값을 직접 넣지 않는다.
 - 현재 시각은 `BusinessClock`만 쓴다. `LocalDateTime.now()` 직접 호출 금지(실제 시각이 필요한 Outbox·감사 컬럼은 `java.time.Clock` 빈 주입).
-- 커밋 메시지는 Conventional Commits(`feat(mrp): …`).
+- 커밋 메시지는 Conventional Commits(`feat(mrp): …`). 타입·스코프는 영문, 제목과 본문은 한국어로 쓴다. AI 도구 표시(Co-Authored-By 등)는 넣지 않는다.
+- 브랜치: `main`(안정) ← `develop`(통합) ← 기능 브랜치(`feat/…`, `fix/…`, `chore/…`, `docs/…`). 기능 브랜치는 `develop`에서 만들어 PR로 `develop`에 머지한다. 마일스톤이 끝나면 `develop`을 PR로 `main`에 머지한다. `main`과 `develop`에 직접 커밋하지 않는다.
 
 ### 8.5 실행 환경
 
 - `docker compose up` 한 번으로 MySQL, 부품다있소, 시뮬레이터, 가상 ERP, 3D 월드(nginx), Prometheus, Grafana가 뜨어야 한다(최종 상태). 루트의 `compose.yaml`이 `infra/docker-compose.yml`을 include한다. compose에는 마일스톤마다 서비스를 추가한다: M0는 MySQL과 부품다있소 API만, 가상 ERP는 M5, 시뮬레이터는 M7, 3D 월드는 M8, Prometheus·Grafana는 M9.
 - Spring Boot는 3.x의 최신 안정 버전을 쓰고 `gradle/libs.versions.toml`에 고정한다.
-- docker compose는 `dev` 프로필로 띄운다(`db/dev` 시드와 `/api/admin/reset` 포함). MySQL은 인스턴스 1개에 스키마 `partflow`·`erp`와 각자의 계정을 만든다.
+- docker compose는 `local` 프로필로 띄운다(`db/local` 시드와 `/api/admin/reset` 포함). MySQL은 인스턴스 1개에 스키마 `partflow`·`erp`와 각자의 계정을 만든다.
 - 설정은 환경 변수로 바꿀 수 있게 하고, 비밀번호는 `.env`(커밋 금지, `.env.example`만 커밋)에 둔다.
-- GitHub Actions: PR마다 빌드 + 테스트(Testcontainers), main 병합 시 이미지 빌드.
+- Spring 설정 파일은 셋으로 나눈다. `application.yml`은 공통 설정과 프로필별 동작(비밀값 없음)을 담고 커밋한다. `application-local.yml`(로컬)과 `application-prod.yml`(운영)은 접속 정보·비밀값을 담고 커밋하지 않는다(`.gitignore`, 예시는 `*.yml.example`로 커밋). 이 두 파일은 Docker 이미지에도 넣지 않는다(`.dockerignore`). 테스트와 CI는 프로필 없이 `application.yml`과 환경 변수만으로 돈다.
+- 프로필은 `local`과 `prod` 둘이다. `local`만 `db/local` 시드와 `/api/admin/reset`을 쓴다.
+- GitHub Actions: PR마다(`develop`·`main` 대상 모두) 빌드 + 테스트(Testcontainers), main 병합 시 이미지 빌드. 배포(CD)는 범위에 없다: 이미지는 빌드만 하고 어디에도 올리거나 배포하지 않는다.
 
 ## 9. 개발 순서와 Claude Code 작업 단위
 
@@ -784,7 +787,7 @@ POST /api/goods-receipts
 
 ### 9.1 마일스톤
 
-- [x] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/dev` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
+- [x] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/local` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
 - [ ] **M1 마스터·BOM**: 엔티티, `V2__seed.sql`(3.3), FR-BOM-01\~07. 완료: `DA1-PRM` 정전개에 P-LEA는 있고 P-FAB는 없음, LLC가 FR-BOM-07과 일치, 순환 BOM 등록 시 400.
 - [ ] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작. 완료: 9.2 골든 테스트 통과.
 - [ ] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
@@ -843,7 +846,9 @@ POST /api/goods-receipts
 - 재고를 직접 수정하는 API를 만들지 않는다. 모든 변동은 inventory_tx를 남긴다.
 - 도메인 이벤트는 커밋 후에만 발행한다.
 - 시뮬레이터는 부품다있소 DB에 접근하지 않는다. 3D 월드에는 업무 로직을 넣지 않는다.
-- .env는 커밋하지 않는다.
+- .env, application-local.yml, application-prod.yml은 커밋하지 않는다.
+- 커밋 메시지는 한국어(Conventional Commits 타입은 영문). AI 도구 표시는 넣지 않는다.
+- 브랜치는 develop에서 기능 브랜치를 만들어 PR로 머지한다. main·develop에 직접 커밋하지 않는다. 푸시는 먼저 물어본다.
 ```
 
 ## 10. 효과 측정: 부품다있소가 있을 때와 없을 때
