@@ -1,0 +1,137 @@
+# 결정 사항 01 — 요구사항 질문 목록에 대한 답
+
+이 문서의 결정은 `docs/requirements.md`보다 우선한다. 반영 후에는 requirements.md가 다시 유일한 기준이다.
+
+## A. 모순
+
+**A1. 연계 테스트 SENT 100%**
+재시도 한도 5회는 그대로 둔다(FAILED 경로를 보여주기 위해). 테스트 기준을 바꾼다: 자동 재시도가 끝난 뒤 FAILED 건을 수동 재처리 API로 다시 보내고, 최종 SENT 100% · ERP 중복 저장 0건을 검증한다. FAILED가 된 건수는 결과에 기록한다. 가상 ERP의 장애 주입은 시드를 받아 재현 가능하게 한다.
+
+**A2. 난수 구조**
+처음부터 에이전트별 `Random`으로 만든다. 마스터 시드(`sim.random-seed`)에서 에이전트 이름으로 파생한다. FR-SIM-04를 이 내용으로 고친다.
+
+**A3. 발주 상태 전이표**
+
+| 현재 | 다음 | 계기 |
+| --- | --- | --- |
+| CREATED | SENT, CANCELED | 발주 전송, 취소 |
+| SENT | ACKED, CANCELED | 협력사 확인, 취소 |
+| ACKED | SHIPPED | 납품 등록 |
+| SHIPPED | PARTIAL, RECEIVED | 입고 (잔량 있음 / 없음) |
+| PARTIAL | SHIPPED, RECEIVED | 보충 납품 등록, 입고로 잔량 0 |
+
+**A4. 불합격 수량과 발주 잔량**
+`received_qty`에는 합격 수량만 더한다. 불합격분은 협력사가 다시 보낸다: 시뮬레이터 협력사는 SENT 외에 PARTIAL 발주도 조회해, 출하 가능 잔량(B1)이 있으면 준비 시간의 절반 뒤에 보충 납품한다.
+
+**A5. 품질 이슈 등록 주체**
+시뮬레이터에 "품질 담당자" 에이전트를 둔다. 부품다있소에 `GET /api/quality/suspects`(최근 168시간 클레임 3건 이상이고 열린 이슈가 없는 LOT)를 추가한다. 품질 담당자는 가상 정각마다 조회하고, 발견 24시간(가상) 뒤 `POST /api/quality-issues`(source `SERVICE_CLAIM`)로 등록한다. 두 모드 모두 같게 동작한다.
+
+**A6. M7 완료 기준**
+둘로 나눈다.
+- 기본: 20배속 가상 7일 무오류 완주, 라인 정지 1회 이상 발생·복구.
+- 품질 시나리오(별도 테스트, MAX 모드 14일): 1일차에 HIDDEN_DEFECT를 수동 주입하고, 고장 확률·발생 시점을 설정(`sim.claim.*`)으로 올려 숨은 불량 → 클레임 → QUALITY_SUSPECT → 품질 이슈 등록 → 리콜 목록까지 확인한다.
+
+**A7. 배속과 MRP**
+재현성을 우선한다.
+- 시뮬레이터는 가상 1시간 단위 스텝으로 진행한다. 한 스텝의 모든 호출이 응답을 받은 뒤 다음 스텝으로 간다. 처리가 못 따라가면 실제 속도가 느려질 뿐이다(배속은 상한). MAX는 대기 없이 스텝을 반복한다.
+- `POST /api/sim/clock`은 MRP 경계를 넘으면 MRP를 **동기로** 실행한 뒤 응답한다(FR-CLK-03 수정).
+- 수동 실행과 겹쳐 409가 나면 시계 트리거 쪽은 건너뛰고 로그를 남긴다.
+
+**A8. 10장 추가분**
+아직 코드가 없으므로 스키마는 V1에 넣는다: `purchase_order.urgent`, `purchase_order.late`(BOOLEAN). `POST /api/purchase-orders`와 `POST /api/purchase-orders/{poNo}/send`는 M3에서 만든다. KPI 이벤트, `/api/sim/kpi`, 기간 추적 API는 M9에서 만든다. 6.5와 7.1 표에 모두 추가한다.
+
+**A9. 차이 계산 주체**
+시뮬레이터가 계산한다. 리포트는 가상 1시간 단위 시계열로 저장한다. `GET /sim/report/compare?at={simTime}`이 두 모드의 값과 차이를 준다. 3D 월드는 받은 숫자를 표시만 한다(억 원 단위 표기 같은 표시 형식은 허용).
+
+## B. 애매
+
+**B1. 발주 잔량**
+출하 가능 잔량 = `qty − received_qty − 운송 중(IN_TRANSIT) 수량`. 넘으면 400 `QTY_MISMATCH`.
+
+**B2. TRUCK_DEPARTED.late**
+서버가 `eta > need_by`로 계산한다.
+
+**B3. LOGISTICS_DELAY**
+`POST /api/deliveries/{deliveryNo}/delay` `{newEta}`를 추가한다. 시뮬레이터가 운송 중인 납품마다 호출한다. `DELIVERY_DELAYED` 이벤트(`deliveryNo, eta, late`)를 추가해 3D가 eta를 갱신한다. 이 사건에는 notices를 쓰지 않는다.
+
+**B4. 클레임의 LOT**
+요청에 선택 필드 `lotNo`를 둔다. 있으면 그 차에 투입된 LOT인지 검증하고 쓴다. 없으면 그 차·품목의 투입 수량이 가장 많은 LOT, 같으면 먼저 입고된 LOT. 시뮬레이터는 숨은 불량 고장이면 `lotNo`를 보낸다.
+
+**B5. 품질 이슈 종료**
+`POST /api/quality-issues/{issueNo}/close` `{disposition: SCRAP | RELEASE}`.
+- SCRAP: LOT 잔량 0, DEPLETED.
+- RELEASE: LOT을 AVAILABLE로 되돌리고 재고를 복원(`inventory_tx` ADJUST).
+- DEPLETED LOT에 등록: 허용. 재고 변동 없음, 상태 그대로.
+- 열린 이슈가 이미 있는 LOT에 등록: 409 `ISSUE_ALREADY_OPEN`.
+
+**B6. 동시성**
+100건 모두 성공해야 한다. 기본 구현은 `inventory` 행 비관적 락(`SELECT … FOR UPDATE`)으로 입고와 생산을 통일한다. 잠금 순서: inventory(item_id 오름차순) → lot. 낙관적 락 구현은 전략 인터페이스 뒤에 두고 8.2 비교 측정에만 쓴다(이때는 503을 허용하고 성공률을 기록). FR-GR-01의 3번을 이 내용으로 고친다.
+
+**B7. 시각 해상도**
+시뮬레이터의 모든 호출에 `X-Sim-Time` 헤더를 붙인다. 부품다있소의 필터가 이 값으로 업무 시계를 전진시킨다(현재보다 이르면 무시). 정각의 `POST /api/sim/clock`은 CLOCK 방송과 MRP 트리거용으로 유지한다.
+
+**B8. MRP 재시작과 발주 전송**
+같은 `runNo`의 FAILED 행을 재사용한다(RUNNING으로 바꾸고 기존 `mrp_result`를 지운 뒤 다시 계산). CREATED → SENT는 A8의 `/send` API로 한다.
+
+**B9. MRP 버킷**
+단일 버킷은 의도한 단순화다. README에 한계로 적고, 시간대별 버킷은 확장 과제로 둔다. `mrp_result`에는 총소요가 0보다 큰 BUY 품목만 저장한다(발주량 0인 행 포함).
+
+**B10. BASELINE 발주**
+- 시작일(2026-12-01)은 화요일이다. 첫 발주는 시작 시각에 한 번, 이후 매주 월요일 06:00.
+- 첫 발주의 사용량은 고정 가정: 하루 14대 × 7일, STD:PRM = 3:1.
+- 사용량 조회 API `GET /api/inventory/usage?from=&to=`(`inventory_tx` ISSUE 합계)를 추가한다.
+- 수동 발주는 CREATED로 만들어지고 `/send`로 SENT가 된다.
+
+**B11. 초기재고의 LOT**
+품목당 LOT 1개: `{short_code}-INIT-001`, 기본 협력사, `goods_receipt_id` NULL, `received_at = 2026-12-01T00:00`, `inventory_tx`는 ADJUST(ref_type `INIT`). dev 시드는 이 LOT의 수량을 키운다.
+
+**B12. Relay**
+잠금과 전송을 분리한다. 상태에 `SENDING`을, 컬럼에 `locked_until`(실제 시각)을 추가한다.
+1. 짧은 트랜잭션: 100건을 `SKIP LOCKED`로 집어 SENDING, `locked_until = now + 30초`.
+2. 트랜잭션 밖에서 HTTP 호출.
+3. 짧은 트랜잭션: 결과 기록.
+
+`locked_until`이 지난 SENDING 건은 다시 대상이 된다(중복 전송은 멱등키로 막는다). SENT 뒤 취소된 발주는 Outbox `PURCHASE_ORDER_CANCEL`로 ERP에 알린다. 합격 0건인 입고는 전표를 보내지 않는다.
+
+**B13. 라인 사양 선택**
+의도가 아니다. `POST /api/vehicles`의 `specCode`를 선택 항목으로 바꾼다. 없으면 서버가 열린 계획을 납기 순으로 훑어 만들 수 있는 첫 계획으로 생산한다. 전부 못 만들 때만 409(가장 이른 계획 기준 `missing`)와 `LINE_STOPPED`. 시뮬레이터는 `specCode` 없이 호출한다.
+
+## C. 사소한 확인
+
+**C1.** `plan_no`는 `PP-yyMMdd-001`, `run_no`는 `MRP-yyMMdd-001`. VIN 순번은 전체 통합.
+
+**C2.** 맞다. MySQL 인스턴스 1개에 스키마 2개(`partflow`, `erp`), 계정도 따로 둔다.
+
+**C3.** `PUT /api/boms/{id}`를 추가한다(`qty_per`, `valid_to`만 수정). 부모·자식·옵션을 바꾸려면 삭제 후 재등록. `DELETE /api/items/{itemCode}`는 비활성화다.
+
+**C4.** 그렇게 한다. Flyway 위치를 `db/migration`과 `db/dev`로 나누고, docker compose는 dev 프로필로 띄운다. 테스트는 `db/dev`를 쓰지 않는다.
+
+**C5.** 구성 그림을 글로 쓰면: 시뮬레이터 → (REST) → 부품다있소 API → (전표) → 가상 ERP, 부품다있소 API → (STOMP) → 3D 월드, 부품다있소 API → MySQL, 3D 월드 → (배속·사건 제어) → 시뮬레이터. 3D 프로토타입은 `docs/prototype/world-3d-prototype.html`에 둔다.
+
+**C6.** `새싹/partflow/`를 새로 만들어 저장소 루트로 쓰고, 요구사항 파일을 `docs/requirements.md`로 옮긴다.
+
+## 추가 결정 (반영 중 발견한 문제 6건과 해석 4건)
+
+앞의 결정과 다른 곳은 이 절이 우선한다(A5의 의심 조건, B12의 배치 크기).
+
+**추가 1. 리콜 대상과 종료 이벤트 (B5 보완)**
+리콜 대상 = OPEN 또는 SCRAP으로 종료된 이슈의 LOT이 들어간 차량. RELEASE 종료는 제외한다. `QUALITY_ISSUE_CLOSED` 이벤트(`issueNo, lotNo, disposition, affectedVins`)를 추가하고, 3D는 RELEASE일 때 빨간 원을 지운다.
+
+**추가 2. Relay 배치 (B12 수정)**
+한 번에 20건을 집고 10건씩 병렬 전송한다. `locked_until` 30초는 유지한다.
+
+**추가 3. 스텝 안의 순서 (A7·B7 보완)**
+정각 작업을 먼저 실행하고 그다음 `POST /api/sim/clock`을 보낸다. MRP 경계는 직전 clock 호출 시각과 비교한다.
+
+**추가 4. MAX 속도 (A6 보완)**
+MAX 속도만 M7로 당긴다. 모드 전환과 헤드리스 비교 실행은 M9에 둔다.
+
+**추가 5. 의심 조건 (A5 수정)**
+"열린 이슈가 없는 LOT"을 "이슈 이력이 없는 LOT"으로 바꾼다.
+
+**추가 6. 동기 MRP 실패 (A7·B8 보완)**
+clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. 실패는 `mrp_run`에만 남긴다. 재시작은 `POST /api/mrp/runs`에 `runNo`를 넣어 호출한다.
+
+**해석 확정**
+- SHIPPED 상태의 추가 납품은 허용하지 않는다. 한 발주에 운송 중 납품은 1건이다. 납품 등록은 ACKED·PARTIAL에서만 되고, SHIPPED면 409 `INVALID_STATE`.
+- `quality_issue.disposition`·`closed_at` 컬럼, 생산 응답의 `specCode`, 협력사 발주 조회 응답의 `urgent`·`late`·출하 가능 잔량, `KPI` 이벤트 필드 이름, 스텝 간격 `1초 ÷ 배속`은 반영된 그대로 확정한다.

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>부품다있소 3D 월드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 공장 관제실 화면, 차분하고 실무적
+   IDEA: 위에서 내려다보는 장난감 같은 로우폴리 산업단지 미니어처
+   PICTURE: 3D 단지 자체가 화면의 대부분, 오른쪽은 관제 패널
+   COLOUR and TYPE: 차콜 패널, 안전 노랑 강조, 스틸 블루 공장 / Noto Sans KR, 이벤트는 Plex Mono
+   LAYOUT: 상단 제목 띠, 왼쪽 3D 뷰(오버레이 컨트롤), 오른쪽 정보+이벤트 로그 */
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f1,#121619);--card:light-dark(#fff,#1b2126);--ink:light-dark(#1b1f22,#e8ecee);--mute:light-dark(#5a636a,#9ba6ae);--line:light-dark(#dde1df,#2c343a);--soft:light-dark(#f7f8f6,#161b1f);--yel:#f2c230;--blue:light-dark(#2f5d7c,#86b9dc);--red:light-dark(#c13d2c,#ff7c68);--ok:light-dark(#2d7647,#72d49c);--hd:#1c2226}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+.top{background:var(--hd);color:#f1f3f4;padding:14px max(3vw,16px);border-bottom:6px solid var(--yel);display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.top h1{margin:0;font-size:22px;line-height:1.2}
+.top p{margin:0;color:#b8c1c6;font-size:14px}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
+#view{position:relative;min-height:420px;background:#e6ebe3}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.ov{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;z-index:2}
+.pill{background:rgba(28,34,38,.88);color:#fff;border-radius:999px;padding:6px 14px;font-size:14px;white-space:nowrap}
+.pill b{font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;background:rgba(28,34,38,.88);border-radius:999px;padding:3px}
+.seg button{font:inherit;font-size:14px;border:0;background:transparent;color:#dfe5e8;border-radius:999px;padding:6px 12px;min-height:36px;cursor:pointer}
+.seg button.on{background:var(--yel);color:#2a2200;font-weight:700}
+.chip-ok{color:#8fe3b0}.chip-bad{color:#ff9a8a}
+.hint{position:absolute;left:12px;bottom:12px;font-size:13px;color:#2b3236;background:rgba(255,255,255,.82);padding:5px 10px;border-radius:6px;z-index:2}
+.err{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#2b3236}
+aside{border-left:1px solid var(--line);background:var(--bg);overflow:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+h2{margin:0 0 4px;font-size:18px}
+h3{margin:0 0 8px;font-size:15px;color:var(--mute);font-weight:500}
+.sub{margin:0 0 10px;color:var(--mute);font-size:14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px;margin:0}
+.kv dt{color:var(--mute)}.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.bars{display:grid;gap:8px;margin-top:6px}
+.bar{display:grid;grid-template-columns:76px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px}
+.bar .tr{height:10px;background:var(--soft);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.bar .fl{height:100%;background:var(--blue)}
+.bar .fl.low{background:var(--red)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button.btn{font:inherit;font-size:14px;min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.btn.pri{background:var(--yel);border-color:var(--yel);color:#2a2200;font-weight:700}
+button.btn:focus-visible,.seg button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.tag{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:12px;border:1px dashed var(--mute);border-radius:4px;padding:1px 6px;margin:2px 3px 2px 0;white-space:nowrap}
+.tag.bad{border:1px solid var(--red);color:var(--red)}
+.log{list-style:none;margin:0;padding:10px;background:var(--hd);border-radius:8px;font-family:"IBM Plex Mono",monospace;font-size:12px;color:#d6e2c9;max-height:300px;overflow:auto}
+.log li{padding:3px 0;border-bottom:1px solid #2c353a;overflow-wrap:anywhere}
+.log .tm{color:#8f9aa1}.log .ty{color:var(--yel)}.log .bad .ty{color:#ff9a8a}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#view{height:62vh;min-height:360px}aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>부품다있소 3D 월드</h1>
+  <p>3D 화면은 이벤트를 받아 그리기만 해. 지금은 브라우저 안의 가짜 백엔드가 이벤트를 보내는 중이야.</p>
+</header>
+<main>
+  <div id="view">
+    <div class="ov">
+      <span class="pill">가상 시간 <b id="clock">1일차 06:00</b></span>
+      <span class="seg" id="speed"><button data-s="0">정지</button><button data-s="1" class="on">1배</button><button data-s="5">5배</button><button data-s="20">20배</button></span>
+      <span class="pill">생산 <b id="made">0</b>대 · <span id="line" class="chip-ok">라인 가동</span></span>
+    </div>
+    <div class="hint">드래그 회전 · 휠/핀치 확대 · 건물을 누르면 정보</div>
+  </div>
+  <aside>
+    <div class="card" id="info"></div>
+    <div class="card">
+      <h2>백엔드 → 3D 이벤트</h2>
+      <p class="sub">실제로는 WebSocket으로 이런 메시지가 와.</p>
+      <ul class="log" id="log"></ul>
+    </div>
+  </aside>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const view=document.getElementById('view');
+if(typeof THREE==='undefined'){view.insertAdjacentHTML('beforeend','<div class="err">3D 라이브러리를 불러오지 못했어. 새로고침해 줘.</div>')}
+else{
+/* ---------- 데이터 (가상) ---------- */
+const PARTS={FRM:{name:'시트 프레임',need:2},FAB:{name:'시트커버',need:2},PNL:{name:'도어 패널',need:4},MTR:{name:'윈도 모터',need:4},TIR:{name:'타이어',need:4}};
+const SUP=[
+ {id:'S1',name:'대한시트',part:'FRM',color:0xc9573a,pos:[-26,-20],lt:9,delayP:.1},
+ {id:'S2',name:'한빛트림',part:'FAB',color:0x7a5aa6,pos:[-14,-28],lt:8,delayP:.1},
+ {id:'S3',name:'성진프레스',part:'PNL',color:0x4f8a5b,pos:[0,-31],lt:10,delayP:.15},
+ {id:'S4',name:'동아전장',part:'MTR',color:0xd08b2c,pos:[14,-28],lt:11,delayP:.4},
+ {id:'S5',name:'세진타이어',part:'TIR',color:0x3b4046,pos:[26,-20],lt:8,delayP:.1}
+];
+const ROP_CARS=12,ORDER_CARS=14,BUILD_H=1.5,TRAVEL_H=5,DOCK=[0,-6],EXIT=[0,6];
+const S={t:6,speed:1,made:0,stopped:false,stopMsg:'',lots:[],lotSeq:{},inv:{},open:{},cars:[],trucks:[],queue:[],log:[],sel:{kind:'factory'},stats:{}};
+for(const p in PARTS){S.inv[p]=0;S.open[p]=false;S.lotSeq[p]=0}
+SUP.forEach(s=>{S.stats[s.id]={deliv:0,late:0,haltUntil:0,blink:0};addLot(s.part,PARTS[s.part].need*ORDER_CARS,s)});
+function addLot(part,qty,sup){const id=`${part}-L${String(++S.lotSeq[part]).padStart(3,'0')}`;S.lots.push({id,part,qty,rem:qty,sup:sup.id,at:S.t,bad:false});S.inv[part]+=qty;return id}
+const supOf=p=>SUP.find(s=>s.part===p);
+const fmtT=t=>{const d=Math.floor(t/24)+1,h=Math.floor(t%24),m=Math.floor((t%1)*60);return `${d}일차 ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`};
+function at(time,fn){S.queue.push({time,fn});S.queue.sort((a,b)=>a.time-b.time)}
+function emit(type,obj,bad){S.log.unshift({t:S.t,type,obj,bad});S.log.length=Math.min(S.log.length,40);logDirty=true}
+
+/* ---------- 가짜 백엔드 로직 ---------- */
+function tryBuild(){
+ const miss=Object.keys(PARTS).filter(p=>S.inv[p]<PARTS[p].need);
+ if(miss.length){
+  if(!S.stopped){S.stopped=true;S.stopMsg=miss.map(p=>PARTS[p].name).join(', ');emit('LINE_STOPPED',{missing:miss},true)}
+  at(S.t+.5,tryBuild);return;
+ }
+ if(S.stopped){S.stopped=false;emit('LINE_RESUMED',{})}
+ const used=new Set();
+ for(const p in PARTS){let n=PARTS[p].need;for(const l of S.lots){if(!n)break;if(l.part!==p||l.rem<=0)continue;const k=Math.min(n,l.rem);l.rem-=k;n-=k;used.add(l.id)}S.inv[p]-=PARTS[p].need}
+ const vin=`K1-${String(++S.made).padStart(5,'0')}`;
+ const bad=[...used].some(id=>S.lots.find(l=>l.id===id).bad);
+ spawnCar(vin,used,bad);
+ emit('CAR_PRODUCED',{vin,lots:used.size});
+ checkReorder();
+ at(S.t+BUILD_H,tryBuild);
+}
+function checkReorder(){
+ for(const p in PARTS){if(S.open[p]||S.inv[p]>=PARTS[p].need*ROP_CARS)continue;
+  const s=supOf(p),qty=PARTS[p].need*ORDER_CARS;S.open[p]=true;
+  const late=Math.random()<s.delayP;let ship=S.t+s.lt+(late?6+Math.random()*8:0);
+  ship=Math.max(ship,S.stats[s.id].haltUntil);
+  emit('PO_SENT',{supplier:s.name,part:p,qty});
+  at(ship,()=>shipOut(s,qty,late));
+ }
+}
+function shipOut(s,qty,late){
+ const st=S.stats[s.id];
+ if(S.t<st.haltUntil){at(st.haltUntil,()=>shipOut(s,qty,late));return}
+ const lot=`${s.part}-L${String(S.lotSeq[s.part]+1).padStart(3,'0')}`;
+ if(late)st.late++;
+ emit('TRUCK_DEPARTED',{supplier:s.name,lot,late});
+ spawnTruck(s,S.t);
+ at(S.t+TRAVEL_H,()=>{const id=addLot(s.part,qty,s);S.open[s.part]=false;st.deliv++;emit('GOODS_RECEIVED',{lot:id,qty});emit('ERP_SENT',{doc:'매입전표',lot:id})});
+}
+function defect(s){
+ const lots=S.lots.filter(l=>l.sup===s.id&&!l.bad);
+ const lot=lots.filter(l=>l.rem<l.qty).pop()||lots.pop();if(!lot)return;
+ lot.bad=true;S.stats[s.id].blink=performance.now()+6000;
+ let n=0;S.cars.forEach(c=>{if(c.lots.has(lot.id)){if(!c.bad){c.bad=true;c.ring.visible=true}n++}});
+ S.recall=(S.recall||new Set());S.cars.filter(c=>c.bad).forEach(c=>S.recall.add(c.vin));
+ emit('QUALITY_ISSUE',{lot:lot.id,recall:n},true);
+}
+function halt(s){S.stats[s.id].haltUntil=S.t+24;emit('SUPPLIER_HALTED',{supplier:s.name,hours:24},true)}
+
+/* ---------- 3D 장면 ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+view.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xe6ebe3);
+const cam=new THREE.PerspectiveCamera(42,1,.1,500);cam.position.set(30,44,48);
+const ctl=new THREE.OrbitControls(cam,renderer.domElement);ctl.target.set(0,0,-4);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*.44;ctl.minDistance=18;ctl.maxDistance=120;
+scene.add(new THREE.HemisphereLight(0xffffff,0x8d9b8a,.85));
+const sun=new THREE.DirectionalLight(0xffffff,.75);sun.position.set(30,60,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-50,right:50,top:50,bottom:-50});scene.add(sun);
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+function box(w,h,d,c,x,y,z,parent=scene){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y+h/2,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(130,100),mat(0xd5dccd));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+function road(a,b){const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);const m=box(len,.06,2,0x9aa3a8,(a[0]+b[0])/2,0,(a[1]+b[1])/2);m.rotation.y=-Math.atan2(dz,dx);m.castShadow=false}
+const pick=[];
+function label(text,x,y,z,sub){
+ const c=document.createElement('canvas');c.width=512;c.height=sub?168:112;const g=c.getContext('2d');
+ g.fillStyle='rgba(255,255,255,.92)';const r=24;g.beginPath();g.roundRect?g.roundRect(4,4,504,c.height-8,r):g.rect(4,4,504,c.height-8);g.fill();
+ g.fillStyle='#1c2226';g.font='700 52px "Noto Sans KR",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,sub?60:58);
+ if(sub){g.fillStyle='#5a636a';g.font='500 36px "Noto Sans KR",sans-serif';g.fillText(sub,256,122)}
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));sp.scale.set(7,7*c.height/512,1);sp.position.set(x,y,z);sp.renderOrder=10;scene.add(sp);return sp;
+}
+/* 공장 */
+const fac=new THREE.Group();scene.add(fac);
+const facBody=box(16,5,12,0x2f5d7c,0,0,0,fac);
+for(let i=0;i<4;i++){const r=box(16,1.2,2.4,0x1c2226,0,5,-4.5+i*3,fac);r.rotation.x=.35}
+box(4,3,.4,0x15191c,0,0,-6.1,fac);box(4,3,.4,0x15191c,0,0,6.1,fac);
+const chim=new THREE.Mesh(new THREE.CylinderGeometry(.7,.9,6,12),mat(0x9aa3a8));chim.position.set(6,8,3);chim.castShadow=true;fac.add(chim);
+const lamp=new THREE.Mesh(new THREE.SphereGeometry(.9,16,12),new THREE.MeshBasicMaterial({color:0x4fd07f}));lamp.position.set(-6,7.2,0);fac.add(lamp);
+facBody.userData.sel={kind:'factory'};pick.push(facBody);
+/* 협력사 */
+const supMesh={};
+SUP.forEach(s=>{road(s.pos,DOCK);
+ const g=new THREE.Group();g.position.set(s.pos[0],0,s.pos[1]);scene.add(g);
+ const body=box(7,3,5,0xf4f5f1,0,0,0,g);const roof=box(7.4,.8,5.4,s.color,0,3,0,g);
+ box(2,1.6,.3,0x2b3135,0,0,2.6,g);
+ body.userData.sel=roof.userData.sel={kind:'sup',id:s.id};pick.push(body,roof);
+ supMesh[s.id]={roof,base:new THREE.Color(s.color)};
+});
+/* 출고장 */
+road(EXIT,[0,15]);
+const yard=box(26,.08,11,0xb9c0bb,0,0,20);yard.castShadow=false;yard.userData.sel={kind:'yard'};pick.push(yard);
+const SPOTS=[];for(let r=0;r<3;r++)for(let c=0;c<7;c++)SPOTS.push([-10.5+c*3.5,16.6+r*3.4]);
+/* 라벨은 글꼴이 준비된 뒤 */
+const labels={};
+const mkLabels=()=>{labels.fac=label('다운자동차',0,11.5,0,'부품다있소 가동 중');SUP.forEach(s=>labels[s.id]=label(s.name,s.pos[0],6.4,s.pos[1],PARTS[s.part].name));label('출고장',0,3,26.5)};
+(document.fonts?Promise.race([document.fonts.load('700 52px "Noto Sans KR"'),new Promise(r=>setTimeout(r,2500))]):Promise.resolve()).then(mkLabels,mkLabels);
+
+/* 트럭 */
+function spawnTruck(s,t0){
+ const g=new THREE.Group();box(1.5,1.4,1.6,0xf2c230,1.5,.3,0,g);box(2.8,1.8,1.7,0xdfe3e1,-.7,.3,0,g);box(2.8,.25,1.75,s.color,-.7,1.6,0,g);
+ [-1.4,0,1.5].forEach(x=>[-.8,.8].forEach(z=>{const w=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,.3,10),mat(0x222222));w.rotation.x=Math.PI/2;w.position.set(x,.35,z);g.add(w)}));
+ scene.add(g);S.trucks.push({g,from:s.pos,to:DOCK,t0});
+}
+function updTrucks(){
+ S.trucks=S.trucks.filter(k=>{
+  const e=S.t-k.t0,back=e>TRAVEL_H;let p=back?1-(e-TRAVEL_H-.6)/(TRAVEL_H*.8):e/TRAVEL_H;
+  if(back&&e<TRAVEL_H+.6)p=1;
+  if(p<0){scene.remove(k.g);return false}
+  p=Math.min(1,Math.max(0,p));
+  const a=k.from,b=k.to,x=a[0]+(b[0]-a[0])*p,z=a[1]+(b[1]-a[1])*p;
+  k.g.position.set(x,0,z);const dir=back?Math.atan2(-(a[1]-b[1]),a[0]-b[0]):Math.atan2(-(b[1]-a[1]),b[0]-a[0]);k.g.rotation.y=dir;return true});
+}
+/* 차 */
+const CARC=[0xf4f5f1,0x1c2226,0x9aa3a8,0x2f5d7c,0x8a2f26,0x5c6b4f];
+function spawnCar(vin,lots,bad){
+ const g=new THREE.Group();box(2.6,.75,1.3,CARC[S.made%CARC.length],0,.25,0,g);box(1.4,.6,1.15,0x2b3a44,-.15,1,0,g);
+ [-.85,.85].forEach(x=>[-.6,.6].forEach(z=>{const w=new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,.2,10),mat(0x1a1a1a));w.rotation.x=Math.PI/2;w.position.set(x,.3,z);g.add(w)}));
+ const ring=new THREE.Mesh(new THREE.RingGeometry(1.6,2,28),new THREE.MeshBasicMaterial({color:0xe0402c,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.1;ring.visible=bad;g.add(ring);
+ g.rotation.y=Math.PI/2;scene.add(g);
+ const spot=SPOTS[(S.made-1)%SPOTS.length];
+ const old=S.cars.find(c=>c.spot===spot&&c.g.parent);if(old){scene.remove(old.g)}
+ S.cars.push({vin,lots,bad,ring,g,spot,t0:S.t});if(S.cars.length>200)S.cars.shift();
+ if(bad){S.recall=(S.recall||new Set());S.recall.add(vin)}
+}
+function updCars(){
+ for(const c of S.cars){if(!c.g.parent)continue;const p=Math.min(1,(S.t-c.t0)/1.5);
+  const mid=[0,14],a=p<.55?EXIT:mid,b=p<.55?mid:c.spot,q=p<.55?p/.55:(p-.55)/.45;
+  c.g.position.set(a[0]+(b[0]-a[0])*q,0,a[1]+(b[1]-a[1])*q);c.g.rotation.y=p<.55?-Math.PI/2:Math.atan2(-(b[1]-a[1]),b[0]-a[0]||1e-6);
+  if(p>=1)c.g.rotation.y=Math.PI/2;}
+}
+
+/* ---------- 화면 패널 ---------- */
+const $=id=>document.getElementById(id);
+let logDirty=true,lastInfo='';
+function info(){
+ const sel=S.sel;let h='';
+ if(sel.kind==='factory'){
+  h=`<h2>다운자동차 공장</h2><p class="sub">${S.stopped?`<b style="color:var(--red)">라인 정지</b> · ${S.stopMsg} 부족`:'라인 가동 중'} · 1.5시간마다 1대</p>
+  <h3>부품 재고 (차 몇 대분)</h3><div class="bars">${Object.keys(PARTS).map(p=>{const cars=Math.floor(S.inv[p]/PARTS[p].need);return `<div class="bar"><span>${PARTS[p].name}</span><span class="tr"><span class="fl ${cars<ROP_CARS?'low':''}" style="display:block;width:${Math.min(100,cars/28*100)}%"></span></span><span>${cars}대</span></div>`}).join('')}</div>
+  <p class="note">빨간 막대 = ${ROP_CARS}대분 아래 → 자동 주문${Object.keys(S.open).filter(p=>S.open[p]).length?` · 주문 중: ${Object.keys(S.open).filter(p=>S.open[p]).map(p=>PARTS[p].name).join(', ')}`:''}</p>`;
+ }else if(sel.kind==='sup'){
+  const s=SUP.find(x=>x.id===sel.id),st=S.stats[s.id],halted=S.t<st.haltUntil;
+  const lots=S.lots.filter(l=>l.sup===s.id).slice(-4).reverse();
+  h=`<h2>${s.name}</h2><p class="sub">${PARTS[s.part].name} 납품 · ${halted?`<b style="color:var(--red)">공급 중단</b> (${fmtT(st.haltUntil)}까지)`:'정상'}</p>
+  <dl class="kv"><dt>준비 기간</dt><dd>${s.lt}시간</dd><dt>납품 횟수</dt><dd>${st.deliv}회</dd><dt>지연 횟수</dt><dd>${st.late}회</dd><dt>지연 확률(설정)</dt><dd>${Math.round(s.delayP*100)}%</dd></dl>
+  <h3 style="margin-top:12px">최근 묶음</h3><div>${lots.map(l=>`<span class="tag ${l.bad?'bad':''}">${l.id} · 남은 ${l.rem}</span>`).join('')}</div>
+  <div class="btns"><button class="btn pri" data-act="defect">불량 발생시키기</button><button class="btn" data-act="halt" ${halted?'disabled':''}>24시간 공급 중단</button></div>`;
+ }else{
+  const rc=S.recall?[...S.recall]:[];
+  h=`<h2>출고장</h2><p class="sub">만들어진 차가 모이는 곳</p><dl class="kv"><dt>생산 누계</dt><dd>${S.made}대</dd><dt>리콜 대상</dt><dd>${rc.length}대</dd></dl>
+  ${rc.length?`<div style="margin-top:10px">${rc.slice(-12).reverse().map(v=>`<span class="tag bad">${v}</span>`).join('')}</div>`:'<p class="note">협력사를 눌러 “불량 발생시키기”를 해봐. 그 묶음이 들어간 차에 빨간 원이 생겨.</p>'}`;
+ }
+ h+=(sel.kind!=='factory'?'':'<p class="note">협력사 건물을 누르면 불량·공급 중단을 일으킬 수 있어.</p>');
+ if(h!==lastInfo){lastInfo=h;$('info').innerHTML=h}
+}
+function logR(){if(!logDirty)return;logDirty=false;$('log').innerHTML=S.log.slice(0,18).map(e=>`<li class="${e.bad?'bad':''}"><span class="tm">${fmtT(e.t)}</span> <span class="ty">${e.type}</span> ${JSON.stringify(e.obj).replace(/[<>&]/g,'')}</li>`).join('')}
+$('info').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||S.sel.kind!=='sup')return;const s=SUP.find(x=>x.id===S.sel.id);if(b.dataset.act==='defect')defect(s);else halt(s);info()});
+$('speed').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.speed=+b.dataset.s;[...$('speed').children].forEach(x=>x.classList.toggle('on',x===b))});
+/* 클릭 선택 */
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let down=null;
+renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;
+ const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);
+ const hit=ray.intersectObjects(pick,false)[0];if(hit){S.sel=hit.object.userData.sel;info()}});
+/* 크기 */
+const ro=new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});ro.observe(view);
+/* 루프 */
+at(S.t+.2,tryBuild);
+let last=performance.now(),uiT=0;
+function loop(now){
+ const dt=Math.min(.1,(now-last)/1000);last=now;
+ S.t+=dt*S.speed;
+ while(S.queue.length&&S.queue[0].time<=S.t)S.queue.shift().fn();
+ updTrucks();updCars();
+ lamp.material.color.setHex(S.stopped?(Math.floor(now/400)%2?0xe0402c:0x7a1d14):0x4fd07f);
+ facBody.material.color.setHex(S.stopped?0x7d4a46:0x2f5d7c);
+ SUP.forEach(s=>{const m=supMesh[s.id],st=S.stats[s.id];
+  if(st.blink>now)m.roof.material.color.setHex(Math.floor(now/250)%2?0xe0402c:s.color);
+  else if(S.t<st.haltUntil)m.roof.material.color.setHex(0x8a8f92);else m.roof.material.color.copy(m.base)});
+ ctl.update();renderer.render(scene,cam);
+ if(now-uiT>250){uiT=now;$('clock').textContent=fmtT(S.t);$('made').textContent=S.made;const l=$('line');l.textContent=S.stopped?'라인 정지':'라인 가동';l.className=S.stopped?'chip-bad':'chip-ok';info();logR()}
+ requestAnimationFrame(loop);
+}
+info();requestAnimationFrame(loop);
+}
+}
+</script>
+</body>
+</html>
