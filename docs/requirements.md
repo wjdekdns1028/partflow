@@ -777,7 +777,7 @@ POST /api/goods-receipts
 - Spring Boot는 3.x의 최신 안정 버전을 쓰고 `gradle/libs.versions.toml`에 고정한다.
 - docker compose는 `local` 프로필로 띄운다(`db/local` 시드와 `/api/admin/reset` 포함). MySQL은 인스턴스 1개에 스키마 `partflow`·`erp`와 각자의 계정을 만든다.
 - 설정은 환경 변수로 바꿀 수 있게 하고, 비밀번호는 `.env`(커밋 금지, `.env.example`만 커밋)에 둔다.
-- Spring 설정 파일은 셋으로 나눈다. `application.yml`은 공통 설정과 프로필별 동작(비밀값 없음)을 담고 커밋한다. `application-local.yml`(로컬)과 `application-prod.yml`(운영)은 접속 정보·비밀값을 담고 커밋하지 않는다(`.gitignore`, 예시는 `*.yml.example`로 커밋). 이 두 파일은 Docker 이미지에도 넣지 않는다(`.dockerignore`). 테스트와 CI는 프로필 없이 `application.yml`과 환경 변수만으로 돈다.
+- Spring 설정 파일은 셋으로 나눈다. `application.yml`은 공통 설정과 프로필별 동작(비밀값 없음)을 담고 커밋한다. `application-local.yml`(로컬)과 `application-prod.yml`(운영)은 접속 정보·비밀값을 담고 커밋하지 않는다(`.gitignore`). 필요한 키는 README에 적는다. 이 두 파일은 Docker 이미지에도 넣지 않는다(`.dockerignore`). 테스트와 CI는 프로필 없이 `application.yml`과 환경 변수만으로 돈다.
 - 프로필은 `local`과 `prod` 둘이다. `local`만 `db/local` 시드와 `/api/admin/reset`을 쓴다.
 - GitHub Actions: PR마다(`develop`·`main` 대상 모두) 빌드 + 테스트(Testcontainers), main 병합 시 이미지 빌드. 배포(CD)는 범위에 없다: 이미지는 빌드만 하고 어디에도 올리거나 배포하지 않는다.
 
