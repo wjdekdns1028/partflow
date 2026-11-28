@@ -344,6 +344,9 @@ CREATE TABLE number_sequence (
 
 -- V4 (M2): MRP 실패 사유, Spring Batch 메타 테이블(BATCH_*, 프레임워크 기본 스키마 그대로)
 ALTER TABLE mrp_run ADD COLUMN last_error VARCHAR(500) NULL;
+
+-- V5 (M3): 입고 직후 재고. 멱등 재요청에 같은 본문을 돌려주고 GOODS_RECEIVED 이벤트에 싣는다
+ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 ```
 
 ### 3.2 설계 원칙
@@ -352,8 +355,9 @@ ALTER TABLE mrp_run ADD COLUMN last_error VARCHAR(500) NULL;
 - `inventory.on_hand_qty`는 항상 해당 품목 `lot.remaining_qty`(AVAILABLE)의 합과 같아야 한다. 통합 테스트에서 매번 검증한다.
 - QUARANTINED LOT의 잔량은 `on_hand_qty`에서 빼고, 생산에 쓰지 않는다.
 - 모든 재고 변동은 `inventory_tx`에 한 줄씩 남긴다. 재고를 직접 수정하는 API는 만들지 않는다.
+- `inventory` 행은 BUY 품목을 등록할 때 재고 0으로 함께 만든다. 입고·생산은 행이 있다고 보고 잠그기만 한다.
 - FK는 마스터에만 건다. 대량 테이블(`lot_consumption`, `inventory_tx`, `interface_log`)은 인덱스만 두고 애플리케이션에서 정합성을 보장한다.
-- 재고를 바꾸는 처리(입고, 생산, 불량 등록·종료)는 `inventory` 행을 `SELECT … FOR UPDATE`로 잠근다(비관적 락). 잠금 순서는 항상 inventory(`item_id` 오름차순) → lot이다. 낙관적 락 구현은 전략 인터페이스 뒤에 두고 8.2 비교 측정에만 쓴다.
+- 재고를 바꾸는 처리(입고, 생산, 불량 등록·종료)는 `inventory` 행을 `SELECT … FOR UPDATE`로 잠근다(비관적 락). 잠금 순서는 항상 inventory(`item_id` 오름차순) → lot이다. 입고처럼 납품·발주 행도 잠그는 처리는 그 앞에 delivery → purchase_order를 먼저 잠근다(전체 순서: delivery → purchase_order → inventory → lot). 낙관적 락 구현은 전략 인터페이스 뒤에 두고 8.2 비교 측정에만 쓴다.
 - 번호의 일련번호는 `number_sequence`에서 행 잠금으로 뽑는다(업무 트랜잭션과 같은 트랜잭션. 롤백되면 번호도 되돌아가 빈 번호가 생기지 않는다).
 - 번호 형식: 생산계획 `PP-yyMMdd-001`, MRP 실행 `MRP-yyMMdd-001`, PO `PO-yyMMdd-0001`, 납품 `DLV-{협력사}-{순번}`, 입고 `GR-yyMMdd-0001`, LOT `{short_code}-yyMMdd-001`(초기재고 LOT은 `{short_code}-INIT-001`), 품질 `QI-yyMMdd-001`, VIN `KDA1{S|P}{6자리 순번}`(순번은 사양 구분 없이 전체 통합). 날짜는 가상 시각 기준.
 
@@ -410,7 +414,7 @@ ALTER TABLE mrp_run ADD COLUMN last_error VARCHAR(500) NULL;
 
 ### 4.2 품목·BOM
 
-- **FR-BOM-01** 품목 등록·수정·비활성화. 코드 접두사는 FG `V-`, ASSY `A-`, PART `P-`. BOM에 쓰이는 품목은 비활성화할 수 없다(409 `ITEM_IN_USE`). `DELETE /api/items/{itemCode}`는 삭제가 아니라 비활성화다. 이미 있는 품목코드로 등록하면 409 `DUPLICATE_CODE`(비활성 품목의 코드도 다시 쓸 수 없다). 수정은 이름·리드타임·안전재고·발주단위·기본 협력사만 되고 코드와 유형은 바꿀 수 없다.
+- **FR-BOM-01** 품목 등록·수정·비활성화. 코드 접두사는 FG `V-`, ASSY `A-`, PART `P-`. BOM에 쓰이는 품목은 비활성화할 수 없다(409 `ITEM_IN_USE`). `DELETE /api/items/{itemCode}`는 삭제가 아니라 비활성화다. 이미 있는 품목코드로 등록하면 409 `DUPLICATE_CODE`(비활성 품목의 코드도 다시 쓸 수 없다). 수정은 이름·리드타임·안전재고·발주단위·기본 협력사만 되고 코드와 유형은 바꿀 수 없다. BUY 품목을 등록하면 같은 트랜잭션에서 재고 0인 `inventory` 행을 함께 만든다(MAKE 품목은 만들지 않는다).
 - **FR-BOM-02** BOM 등록 검증: 부모 ≠ 자식, `qty_per ≥ 1`, 부모와 자식 모두 활성 품목(비활성이면 409 `ITEM_INACTIVE`), 같은 부모·자식·옵션의 유효기간 겹침 금지(409 `BOM_OVERLAP`). 수정 `PUT /api/boms/{id}`는 `qty_per`, `valid_to`만 바꿀 수 있고 같은 검증을 한다. 부모·자식·옵션을 바꾸려면 삭제 후 다시 등록한다.
 - **FR-BOM-03** 순환 참조 금지: 새 자식에서 정전개했을 때 부모가 나오면 400 `BOM_CYCLE`. 최대 깊이 10, 넘으면 400 `BOM_TOO_DEEP`. 순환과 깊이는 LLC와 마찬가지로 유효기간·옵션과 관계없이 모든 BOM 행으로 판정한다. 깊이는 최상위 품목을 레벨 0으로 셌을 때 가장 깊은 품목의 레벨이다. 부모와 자식이 같은 품목이면 `BOM_CYCLE`.
 - **FR-BOM-04** 정전개 `GET /api/boms/{itemCode}/explode?spec=&date=`: MySQL `WITH RECURSIVE`(MyBatis)로 조회. 응답은 트리 구조이고 노드마다 `level`, `qtyPer`, `totalQty`(루트 1개 기준 누적)를 담는다.
@@ -448,21 +452,21 @@ ALTER TABLE mrp_run ADD COLUMN last_error VARCHAR(500) NULL;
 | SHIPPED | PARTIAL, RECEIVED | 입고(잔량 있음 / 없음) |
 | PARTIAL | SHIPPED, RECEIVED | 보충 납품 등록, 입고로 잔량 0 |
 
-- **FR-PO-01** 협력사 발주 조회 `GET /api/suppliers/{code}/purchase-orders?status=`(예: `SENT`, `PARTIAL`). 응답에 `urgent`, `late`, 출하 가능 잔량을 담는다.
+- **FR-PO-01** 협력사 발주 조회 `GET /api/suppliers/{code}/purchase-orders?status=`(예: `SENT`, `PARTIAL`). 응답에 `urgent`, `late`, 출하 가능 잔량을 담는다. `status`는 여러 개를 줄 수 있고(`?status=SENT&status=PARTIAL`), 없으면 전체다. 관리자용 `GET /api/purchase-orders?status=&itemCode=`도 같은 응답이다.
 - **FR-PO-02** 협력사 확인 `POST /api/purchase-orders/{poNo}/ack` → ACKED.
-- **FR-PO-03** 수동 발주 `POST /api/purchase-orders` `{itemCode, qty, needBy, urgent}`: 기본 협력사와 그 단가로 PO를 CREATED로 만든다.
+- **FR-PO-03** 수동 발주 `POST /api/purchase-orders` `{itemCode, qty, needBy, urgent}`: 기본 협력사와 그 단가로 PO를 CREATED로 만든다. `order_by`와 `late`는 MRP와 같은 규칙이다(`need_by − 리드타임`, 이미 지났으면 현재 업무 시각으로 바꾸고 `late`). BUY 품목이 아니거나 기본 협력사·단가가 없으면 409 `ITEM_NOT_ORDERABLE`, 비활성 품목이면 409 `ITEM_INACTIVE`.
 - **FR-PO-04** 발주 전송 `POST /api/purchase-orders/{poNo}/send`: CREATED → SENT. Outbox `PURCHASE_ORDER` 적재와 `PO_SENT` 이벤트는 FR-MRP-06과 같다.
 - **FR-PO-05** 발주 취소 `POST /api/purchase-orders/{poNo}/cancel`: CREATED·SENT에서만. SENT에서 취소하면 Outbox `PURCHASE_ORDER_CANCEL`을 적재해 ERP에 알린다.
-- **FR-DLV-01** 납품 등록 `POST /api/deliveries` `{deliveryNo, poNo, qty, shippedAt, eta}`: `qty ≤ 출하 가능 잔량`(= `qty − received_qty − 운송 중(IN_TRANSIT) 수량`), 넘으면 400 `QTY_MISMATCH`. 납품 등록은 발주가 ACKED·PARTIAL일 때만 가능하다. 한 발주에 운송 중인 납품은 1건뿐이며, SHIPPED 상태에서 또 등록하면 409 `INVALID_STATE`. delivery IN\_TRANSIT, 발주 SHIPPED, `TRUCK_DEPARTED` 이벤트. 이벤트의 `late`는 서버가 `eta > need_by`로 계산한다. 같은 `deliveryNo`가 다시 오면 기존 건을 200으로 돌려준다(멱등).
-- **FR-DLV-02** 납품 지연 `POST /api/deliveries/{deliveryNo}/delay` `{newEta}`: IN\_TRANSIT인 납품의 `eta`를 바꾸고 `DELIVERY_DELAYED` 이벤트(`late`는 새 eta로 다시 계산)를 보낸다.
+- **FR-DLV-01** 납품 등록 `POST /api/deliveries` `{deliveryNo, poNo, qty, shippedAt, eta}`: `qty ≤ 출하 가능 잔량`(= `qty − received_qty − 운송 중(IN_TRANSIT) 수량`), 넘으면 400 `QTY_MISMATCH`. 납품 등록은 발주가 ACKED·PARTIAL일 때만 가능하다. 한 발주에 운송 중인 납품은 1건뿐이며, SHIPPED 상태에서 또 등록하면 409 `INVALID_STATE`. delivery IN\_TRANSIT, 발주 SHIPPED, `TRUCK_DEPARTED` 이벤트. 이벤트의 `late`는 서버가 `eta > need_by`로 계산한다. 같은 `deliveryNo`가 다시 오면 핵심 값(`poNo`, `qty`)을 기존 건과 비교한다. 같으면 기존 건을 200으로 돌려주고(멱등), 다르면 409 `IDEMPOTENCY_CONFLICT`. 어느 쪽이든 아무것도 바꾸지 않는다. `eta`가 `shippedAt`보다 이르면 400.
+- **FR-DLV-02** 납품 지연 `POST /api/deliveries/{deliveryNo}/delay` `{newEta}`: IN\_TRANSIT인 납품의 `eta`를 바꾸고 `DELIVERY_DELAYED` 이벤트(`late`는 새 eta로 다시 계산)를 보낸다. `newEta`는 기존 `eta`보다 늦어야 한다(아니면 400). IN\_TRANSIT이 아니면 409 `INVALID_STATE`.
 - **FR-GR-01** 입고 `POST /api/goods-receipts` `{deliveryNo, passQty, failQty}`. `passQty + failQty = 납품 수량`이 아니면 400. 다음을 **한 트랜잭션**으로 처리한다.
   1. `goods_receipt` 저장
-  2. `passQty > 0`이면 LOT 생성(AVAILABLE)
-  3. `inventory` 행을 `SELECT … FOR UPDATE`로 잠그고 `on_hand_qty += passQty`(3.2의 잠금 규칙. 동시 요청은 모두 성공해야 한다)
+  2. `passQty > 0`이면 LOT 생성(AVAILABLE). 합격 0건이면 LOT과 `inventory_tx`를 만들지 않고 응답의 `lotNo`는 null이다
+  3. `inventory` 행을 `SELECT … FOR UPDATE`로 잠그고 `on_hand_qty += passQty`(3.2의 잠금 규칙. 동시 요청은 모두 성공해야 한다. `inventory` 행은 품목 등록 때 만들어져 있다). 입고 직후 재고를 `goods_receipt.on_hand_after`에 저장한다
   4. `inventory_tx` GR 기록
   5. delivery ARRIVED, 발주 `received_qty`에 **합격 수량만** 더한다. 잔량(`qty − received_qty`)이 0이면 RECEIVED, 남으면 PARTIAL. 불합격분은 협력사가 보충 납품한다(FR-SIM-11)
   6. `passQty > 0`이면 Outbox `GOODS_RECEIPT` 적재(합격 0건이면 전표를 보내지 않는다)
-- **FR-GR-02** 같은 `deliveryNo`로 두 번 입고하면 기존 입고를 200으로 돌려주고 아무것도 바꾸지 않는다(`goods_receipt.delivery_id` UNIQUE로 보장).
+- **FR-GR-02** 같은 `deliveryNo`로 다시 입고하면 핵심 값(`passQty`, `failQty`)을 기존 입고와 비교한다. 같으면 200과 처음과 같은 본문을 돌려주고, 다르면 409 `IDEMPOTENCY_CONFLICT`. 어느 쪽이든 아무것도 바꾸지 않는다. 동시에 같은 요청이 와도 한 번만 처리되도록 납품 행을 먼저 잠근 뒤 기존 입고를 확인한다(`goods_receipt.delivery_id` UNIQUE는 마지막 안전장치).
 - **FR-GR-03** 커밋 후 `GOODS_RECEIVED` 이벤트(당시 재고 포함).
 
 ### 4.5 생산
@@ -735,7 +739,9 @@ POST /api/goods-receipts
 | 409 | `INSUFFICIENT_STOCK`, `NO_OPEN_PLAN` | 생산 불가 |
 | 409 | `MRP_RUNNING`, `ITEM_IN_USE`, `BOM_OVERLAP`, `ISSUE_ALREADY_OPEN` | 충돌 |
 | 409 | `DUPLICATE_CODE` | 품목·협력사·사양 코드 중복. `details`에 `field`(필드명)와 `value`(값) |
-| 409 | `ITEM_INACTIVE` | 비활성 품목을 BOM의 부모나 자식으로 등록. `details.itemCode` |
+| 409 | `ITEM_INACTIVE` | 비활성 품목을 BOM의 부모나 자식으로 등록하거나 발주. `details.itemCode` |
+| 409 | `ITEM_NOT_ORDERABLE` | BUY 품목이 아니거나 기본 협력사·단가가 없어 발주할 수 없음(요청 형식이 아니라 데이터 상태 문제). `details.itemCode` |
+| 409 | `IDEMPOTENCY_CONFLICT` | 같은 `deliveryNo`로 다시 왔는데 핵심 값이 기존 건과 다름(납품은 `poNo`·`qty`, 입고는 `passQty`·`failQty`) |
 | 503 | `CONCURRENCY_RETRY_EXHAUSTED` | 낙관적 락 재시도 3회 실패(낙관적 락 전략으로 비교 측정할 때만 발생) |
 
 | 500 | `INTERNAL_ERROR` | 예상 못 한 서버 오류. 응답에는 예외 메시지와 스택을 넣지 않고 로그에만 남긴다 |
@@ -788,7 +794,7 @@ POST /api/goods-receipts
 
 ### 8.4 코드 규칙
 
-- 패키지는 기능별: `com.daun.partflow.{master, bom, mrp, purchase, receiving, production, trace, quality, integration, world, clock, common}`. 각 안에 `api`(Controller·DTO), `application`(Service), `domain`(Entity·규칙), `infra`(Repository·Mapper). 품목·협력사·사양 같은 마스터는 여러 패키지가 함께 쓰므로 `master`에 둔다. 다른 패키지가 `master`에 의존하고, `master`는 다른 업무 패키지에 의존하지 않는다.
+- 패키지는 기능별: `com.daun.partflow.{master, inventory, bom, mrp, purchase, receiving, production, trace, quality, integration, world, clock, common}`. 각 안에 `api`(Controller·DTO), `application`(Service), `domain`(Entity·규칙), `infra`(Repository·Mapper). 품목·협력사·사양 같은 마스터는 여러 패키지가 함께 쓰므로 `master`에 둔다. 다른 패키지가 `master`에 의존하고, `master`는 다른 업무 패키지에 의존하지 않는다. 재고·LOT·재고 이력(`Inventory`, `Lot`, `InventoryTx`)도 입고·생산·품질·MRP가 함께 쓰므로 `inventory`에 둔다. 납품(`Delivery`)은 발주 상태를 바꾸므로 `purchase`에, 입고는 `receiving`에 둔다.
 - DTO는 Java `record`. Entity를 API 응답으로 직접 내보내지 않는다.
 - JPA는 마스터·단건 처리, MyBatis는 재귀 전개·MRP 집계·추적 조회. MyBatis XML은 `resources/mapper/`.
 - 상태 전이는 Entity 메서드(`purchaseOrder.ship()`)로만 하고, 서비스에서 상태 값을 직접 넣지 않는다.
@@ -816,7 +822,7 @@ POST /api/goods-receipts
 - [x] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/local` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
 - [x] **M1 마스터·BOM**: 마스터 엔티티 6개(`Supplier`, `Item`, `ItemSupplier`, `Spec`, `SpecOption`, `Bom`. 나머지 엔티티는 각 마일스톤에서), `V2__seed.sql`(3.3), FR-BOM-01\~07, 에러 형식(7.3), `business_clock`을 읽기만 하는 `BusinessClock`(갱신과 API는 M2). 완료: `DA1-PRM` 정전개에 P-LEA는 있고 P-FAB는 없음, LLC가 FR-BOM-07과 일치, 순환 BOM 등록 시 400.
 - [x] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작, 생산계획 등록·조회 API, 번호 생성기, `PurchaseOrder`의 생성과 SENT 전환(나머지 전이는 M3), `partflow.mrp.enabled`. 완료: 9.2 골든 테스트 통과.
-- [ ] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
+- [x] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), 관리자 발주 조회, 재고·LOT 조회, `inventory` 패키지, FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
 - [ ] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.
 - [ ] **M5 ERP 연계**: `mock-erp` 앱, Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 완료: 8.1 연계 테스트 통과.
 - [ ] **M6 이벤트·3D용 API**: STOMP 설정, 커밋 후 발행, 6.5 이벤트 전부(`KPI`만 M9), 스냅샷·공장·협력사 API. 완료: 테스트 STOMP 클라이언트가 입고 1건에 `GOODS_RECEIVED`를 정확히 1번 받음, 롤백된 요청은 이벤트 0개.

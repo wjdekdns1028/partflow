@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다"),
     CLOCK_BACKWARD(HttpStatus.BAD_REQUEST, "업무 시각은 되돌릴 수 없습니다"),
+    QTY_MISMATCH(HttpStatus.BAD_REQUEST, "수량이 맞지 않습니다"),
     BOM_CYCLE(HttpStatus.BAD_REQUEST, "BOM에 순환 참조가 생깁니다"),
     BOM_TOO_DEEP(HttpStatus.BAD_REQUEST, "BOM 깊이가 최대 깊이를 넘습니다"),
     NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다"),
@@ -14,7 +15,9 @@ public enum ErrorCode {
     INVALID_STATE(HttpStatus.CONFLICT, "지금 상태에서는 할 수 없는 처리입니다"),
     MRP_RUNNING(HttpStatus.CONFLICT, "MRP가 이미 실행 중입니다"),
     DUPLICATE_CODE(HttpStatus.CONFLICT, "이미 있는 코드입니다"),
-    ITEM_INACTIVE(HttpStatus.CONFLICT, "비활성 품목은 BOM에 쓸 수 없습니다"),
+    ITEM_INACTIVE(HttpStatus.CONFLICT, "비활성 품목은 쓸 수 없습니다"),
+    ITEM_NOT_ORDERABLE(HttpStatus.CONFLICT, "발주할 수 없는 품목입니다"),
+    IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "같은 번호로 이미 처리된 요청과 내용이 다릅니다"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다");
 
     private final HttpStatus status;

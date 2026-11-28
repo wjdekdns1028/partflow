@@ -35,6 +35,9 @@ mybatis:
   configuration:
     map-underscore-to-camel-case: true
     arg-name-based-constructor-auto-mapping: true   # 조회 결과를 record로 받는다
+    # JPA로 쓰고 MyBatis로 읽는 일이 한 트랜잭션에 섞인다. MyBatis가 세션 캐시의 옛 결과를
+    # 돌려주지 않도록 캐시 범위를 문장 단위로 줄인다.
+    local-cache-scope: statement
 
 management:
   endpoints:

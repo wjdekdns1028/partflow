@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
@@ -78,6 +79,14 @@ public class PurchaseOrder {
     protected PurchaseOrder() {
     }
 
+    /** 수동 발주로 만든다(FR-PO-03). 상태는 CREATED. */
+    public static PurchaseOrder createManual(String poNo, Long supplierId, Long itemId, int qty,
+            BigDecimal unitPrice, LocalDateTime orderBy, LocalDateTime needBy, boolean late, boolean urgent) {
+        PurchaseOrder po = createFromMrp(poNo, supplierId, itemId, qty, unitPrice, null, orderBy, needBy, late);
+        po.urgent = urgent;
+        return po;
+    }
+
     /** MRP 자동 발주로 만든다. 상태는 CREATED. */
     public static PurchaseOrder createFromMrp(String poNo, Long supplierId, Long itemId, int qty,
             BigDecimal unitPrice, Long mrpRunId, LocalDateTime orderBy, LocalDateTime needBy, boolean late) {
@@ -97,14 +106,59 @@ public class PurchaseOrder {
         return po;
     }
 
-    /** CREATED → SENT. 다른 상태에서는 409 INVALID_STATE. */
+    /** CREATED → SENT (발주 전송). */
     public PurchaseOrderSentEvent send() {
-        if (status != PoStatus.CREATED) {
-            throw new BusinessException(ErrorCode.INVALID_STATE,
-                    "발주 " + poNo + "은(는) " + status + " 상태라 전송할 수 없습니다");
-        }
-        status = PoStatus.SENT;
+        transitionTo(PoStatus.SENT, "전송");
         return new PurchaseOrderSentEvent(poNo, supplierId, itemId, qty, needBy);
+    }
+
+    /** SENT → ACKED (협력사 확인). */
+    public void ack() {
+        transitionTo(PoStatus.ACKED, "확인");
+    }
+
+    /** ACKED·PARTIAL → SHIPPED (납품 등록). 운송 중(SHIPPED)에는 또 등록할 수 없다. */
+    public void ship() {
+        transitionTo(PoStatus.SHIPPED, "납품 등록");
+    }
+
+    /** 납품을 등록할 수 있는 상태인지만 확인한다(상태는 바꾸지 않는다). 아니면 409 INVALID_STATE. */
+    public void requireShippable() {
+        requireTransition(PoStatus.SHIPPED, "납품 등록");
+    }
+
+    /** 입고: 합격 수량만 더하고, 잔량이 0이면 RECEIVED, 남으면 PARTIAL. */
+    public void receive(int passQty) {
+        PoStatus next = receivedQty + passQty >= qty ? PoStatus.RECEIVED : PoStatus.PARTIAL;
+        transitionTo(next, "입고");
+        receivedQty += passQty;
+    }
+
+    /** CREATED·SENT → CANCELED. SENT에서 취소했으면 ERP에 알릴 이벤트를 돌려준다. */
+    public Optional<PurchaseOrderCanceledEvent> cancel() {
+        boolean wasSent = status == PoStatus.SENT;
+        transitionTo(PoStatus.CANCELED, "취소");
+        return wasSent
+                ? Optional.of(new PurchaseOrderCanceledEvent(poNo, supplierId, itemId, qty))
+                : Optional.empty();
+    }
+
+    /** 전이표에 있는 전이만 한다. 없으면 409 INVALID_STATE. */
+    private void transitionTo(PoStatus next, String action) {
+        requireTransition(next, action);
+        status = next;
+    }
+
+    private void requireTransition(PoStatus next, String action) {
+        if (!status.canTransitionTo(next)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE,
+                    "발주 " + poNo + "은(는) " + status + " 상태라 " + action + "할 수 없습니다");
+        }
+    }
+
+    /** 아직 입고되지 않은 수량. */
+    public int remainingQty() {
+        return qty - receivedQty;
     }
 
     public Long getId() {

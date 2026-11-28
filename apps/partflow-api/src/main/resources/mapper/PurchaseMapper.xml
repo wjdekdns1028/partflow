@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.purchase.infra.PurchaseMapper">
+
+    <sql id="poColumns">
+        po.po_no AS poNo, s.supplier_code AS supplierCode, i.item_code AS itemCode,
+        po.qty AS qty, po.received_qty AS receivedQty,
+        po.qty - po.received_qty - COALESCE(d.in_transit_qty, 0) AS shippableQty,
+        po.unit_price AS unitPrice, po.status AS status, po.urgent AS urgent, po.late AS late,
+        po.order_by AS orderBy, po.need_by AS needBy
+    </sql>
+
+    <sql id="poFrom">
+        FROM purchase_order po
+        JOIN supplier s ON s.id = po.supplier_id
+        JOIN item i ON i.id = po.item_id
+        LEFT JOIN (
+            SELECT po_id, SUM(qty) AS in_transit_qty
+            FROM delivery
+            WHERE status = 'IN_TRANSIT'
+            GROUP BY po_id
+        ) d ON d.po_id = po.id
+    </sql>
+
+    <sql id="poFilter">
+        <where>
+            <if test="supplierId != null">po.supplier_id = #{supplierId}</if>
+            <if test="itemId != null">AND po.item_id = #{itemId}</if>
+            <if test="statuses != null and statuses.size() > 0">
+                AND po.status IN
+                <foreach collection="statuses" item="st" open="(" separator="," close=")">#{st}</foreach>
+            </if>
+        </where>
+    </sql>
+
+    <select id="findOrders" resultType="com.daun.partflow.purchase.infra.PurchaseMapper$PoRow">
+        SELECT <include refid="poColumns"/>
+        <include refid="poFrom"/>
+        <include refid="poFilter"/>
+        ORDER BY po.id
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countOrders" resultType="long">
+        SELECT COUNT(*) FROM purchase_order po
+        <include refid="poFilter"/>
+    </select>
+
+    <select id="findByPoNo" resultType="com.daun.partflow.purchase.infra.PurchaseMapper$PoRow">
+        SELECT <include refid="poColumns"/>
+        <include refid="poFrom"/>
+        WHERE po.po_no = #{poNo}
+    </select>
+</mapper>

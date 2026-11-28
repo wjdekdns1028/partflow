@@ -48,6 +48,18 @@ class ItemApiTest extends IntegrationTest {
     }
 
     @Test
+    void BUY_품목을_등록하면_재고_0인_inventory_행이_함께_생긴다() throws Exception {
+        mvc.perform(post("/api/items").contentType(MediaType.APPLICATION_JSON).content(NEW_PART))
+                .andExpect(status().isCreated());
+        flush();
+
+        assertThat(jdbc.queryForObject("""
+                SELECT inv.on_hand_qty FROM inventory inv JOIN item i ON i.id = inv.item_id
+                WHERE i.item_code = 'P-WPR'
+                """, Integer.class)).isZero();
+    }
+
+    @Test
     void 유형과_접두사가_다르면_400이다() throws Exception {
         mvc.perform(post("/api/items").contentType(MediaType.APPLICATION_JSON)
                         .content(NEW_PART.replace("P-WPR", "A-WPR")))
