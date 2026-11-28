@@ -1,0 +1,161 @@
+package com.daun.partflow.purchase.domain;
+
+import com.daun.partflow.common.error.BusinessException;
+import com.daun.partflow.common.error.ErrorCode;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+/** 발주. 상태는 엔티티 메서드로만 바꾼다(요구사항 8.4). */
+@Entity
+@Table(name = "purchase_order")
+@EntityListeners(AuditingEntityListener.class)
+public class PurchaseOrder {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "po_no", nullable = false, unique = true, length = 30)
+    private String poNo;
+
+    @Column(name = "supplier_id", nullable = false)
+    private Long supplierId;
+
+    @Column(name = "item_id", nullable = false)
+    private Long itemId;
+
+    @Column(nullable = false)
+    private int qty;
+
+    @Column(name = "received_qty", nullable = false)
+    private int receivedQty;
+
+    @Column(name = "unit_price", nullable = false, precision = 12, scale = 2)
+    private BigDecimal unitPrice;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.ENUM)
+    @Column(nullable = false)
+    private PoStatus status;
+
+    @Column(name = "mrp_run_id")
+    private Long mrpRunId;
+
+    @Column(nullable = false)
+    private boolean urgent;
+
+    @Column(nullable = false)
+    private boolean late;
+
+    @Column(name = "order_by", nullable = false)
+    private LocalDateTime orderBy;
+
+    @Column(name = "need_by", nullable = false)
+    private LocalDateTime needBy;
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
+    @CreatedDate
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    protected PurchaseOrder() {
+    }
+
+    /** MRP 자동 발주로 만든다. 상태는 CREATED. */
+    public static PurchaseOrder createFromMrp(String poNo, Long supplierId, Long itemId, int qty,
+            BigDecimal unitPrice, Long mrpRunId, LocalDateTime orderBy, LocalDateTime needBy, boolean late) {
+        PurchaseOrder po = new PurchaseOrder();
+        po.poNo = poNo;
+        po.supplierId = supplierId;
+        po.itemId = itemId;
+        po.qty = qty;
+        po.receivedQty = 0;
+        po.unitPrice = unitPrice;
+        po.status = PoStatus.CREATED;
+        po.mrpRunId = mrpRunId;
+        po.urgent = false;
+        po.late = late;
+        po.orderBy = orderBy;
+        po.needBy = needBy;
+        return po;
+    }
+
+    /** CREATED → SENT. 다른 상태에서는 409 INVALID_STATE. */
+    public PurchaseOrderSentEvent send() {
+        if (status != PoStatus.CREATED) {
+            throw new BusinessException(ErrorCode.INVALID_STATE,
+                    "발주 " + poNo + "은(는) " + status + " 상태라 전송할 수 없습니다");
+        }
+        status = PoStatus.SENT;
+        return new PurchaseOrderSentEvent(poNo, supplierId, itemId, qty, needBy);
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getPoNo() {
+        return poNo;
+    }
+
+    public Long getSupplierId() {
+        return supplierId;
+    }
+
+    public Long getItemId() {
+        return itemId;
+    }
+
+    public int getQty() {
+        return qty;
+    }
+
+    public int getReceivedQty() {
+        return receivedQty;
+    }
+
+    public BigDecimal getUnitPrice() {
+        return unitPrice;
+    }
+
+    public PoStatus getStatus() {
+        return status;
+    }
+
+    public Long getMrpRunId() {
+        return mrpRunId;
+    }
+
+    public boolean isUrgent() {
+        return urgent;
+    }
+
+    public boolean isLate() {
+        return late;
+    }
+
+    public LocalDateTime getOrderBy() {
+        return orderBy;
+    }
+
+    public LocalDateTime getNeedBy() {
+        return needBy;
+    }
+}

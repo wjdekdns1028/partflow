@@ -11,6 +11,33 @@ public class ExplodeRow {
     private int qtyPer;
     private long totalQty;
     private String optionCode;
+    private Long itemId;
+    private String procurementType;
+    private int lowLevelCode;
+
+    public Long getItemId() {
+        return itemId;
+    }
+
+    public void setItemId(Long itemId) {
+        this.itemId = itemId;
+    }
+
+    public String getProcurementType() {
+        return procurementType;
+    }
+
+    public void setProcurementType(String procurementType) {
+        this.procurementType = procurementType;
+    }
+
+    public int getLowLevelCode() {
+        return lowLevelCode;
+    }
+
+    public void setLowLevelCode(int lowLevelCode) {
+        this.lowLevelCode = lowLevelCode;
+    }
 
     public String getPath() {
         return path;
