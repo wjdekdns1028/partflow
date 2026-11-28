@@ -357,9 +357,9 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - 모든 재고 변동은 `inventory_tx`에 한 줄씩 남긴다. 재고를 직접 수정하는 API는 만들지 않는다.
 - `inventory` 행은 BUY 품목을 등록할 때 재고 0으로 함께 만든다. 입고·생산은 행이 있다고 보고 잠그기만 한다.
 - FK는 마스터에만 건다. 대량 테이블(`lot_consumption`, `inventory_tx`, `interface_log`)은 인덱스만 두고 애플리케이션에서 정합성을 보장한다.
-- 재고를 바꾸는 처리(입고, 생산, 불량 등록·종료)는 `inventory` 행을 `SELECT … FOR UPDATE`로 잠근다(비관적 락). 잠금 순서는 항상 inventory(`item_id` 오름차순) → lot이다. 입고처럼 납품·발주 행도 잠그는 처리는 그 앞에 delivery → purchase_order를 먼저 잠근다(전체 순서: delivery → purchase_order → inventory → lot). 낙관적 락 구현은 전략 인터페이스 뒤에 두고 8.2 비교 측정에만 쓴다.
+- 재고를 바꾸는 처리(입고, 생산, 불량 등록·종료)는 `inventory` 행을 `SELECT … FOR UPDATE`로 잠근다(비관적 락). 잠금 순서는 항상 inventory(`item_id` 오름차순) → lot이다. 입고처럼 납품·발주 행도 잠그는 처리는 그 앞에 delivery → purchase_order를 먼저 잠근다(전체 순서: delivery → purchase_order → inventory → lot). 생산은 inventory 다음에 생산계획 행을 잠근다(inventory → production_plan → lot). 낙관적 락 구현은 전략 인터페이스 뒤에 두고 8.2 비교 측정에만 쓴다.
 - 번호의 일련번호는 `number_sequence`에서 행 잠금으로 뽑는다(업무 트랜잭션과 같은 트랜잭션. 롤백되면 번호도 되돌아가 빈 번호가 생기지 않는다).
-- 번호 형식: 생산계획 `PP-yyMMdd-001`, MRP 실행 `MRP-yyMMdd-001`, PO `PO-yyMMdd-0001`, 납품 `DLV-{협력사}-{순번}`, 입고 `GR-yyMMdd-0001`, LOT `{short_code}-yyMMdd-001`(초기재고 LOT은 `{short_code}-INIT-001`), 품질 `QI-yyMMdd-001`, VIN `KDA1{S|P}{6자리 순번}`(순번은 사양 구분 없이 전체 통합). 날짜는 가상 시각 기준.
+- 번호 형식: 생산계획 `PP-yyMMdd-001`, MRP 실행 `MRP-yyMMdd-001`, PO `PO-yyMMdd-0001`, 납품 `DLV-{협력사}-{순번}`, 입고 `GR-yyMMdd-0001`, LOT `{short_code}-yyMMdd-001`(초기재고 LOT은 `{short_code}-INIT-001`), 품질 `QI-yyMMdd-001`, VIN `KDA1{S|P}{6자리 순번}`(글자는 사양 코드의 `-` 뒤 첫 글자: `DA1-STD` → S, `DA1-PRM` → P. 순번은 사양 구분 없이 전체 통합이고 `number_sequence`에서 뽑는다). 날짜는 가상 시각 기준.
 
 ### 3.3 기초 데이터 (Flyway `V2__seed.sql`)
 
@@ -471,21 +471,21 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 
 ### 4.5 생산
 
-- **FR-PRD-01** 차 생산 `POST /api/vehicles` `{specCode?}`: `specCode`는 선택 항목이다. 있으면 해당 사양의 열린 계획(OPEN·IN\_PROGRESS) 중 `due_at`이 가장 이른 것이 후보다. 없으면 열린 계획 전체를 `due_at` 순으로 훑어, 부품이 모두 있어 만들 수 있는 첫 계획으로 생산한다. 열린 계획이 없으면 409 `NO_OPEN_PLAN`.
-- **FR-PRD-02** 정전개로 BUY 품목별 필요 수량을 구한다. 필요한 품목의 `inventory` 행을 `item_id` 오름차순으로 `SELECT … FOR UPDATE`로 잠근 뒤, 품목별 AVAILABLE LOT을 `received_at, id` 순으로 잠그고 선입선출로 차감한다(3.2의 잠금 규칙, 교착 방지).
-- **FR-PRD-03** 후보 계획을 전부 만들 수 없을 때만 전체 롤백하고 409 `INSUFFICIENT_STOCK` + `missing: [{itemCode, required, available}]`(가장 이른 계획 기준). 라인이 RUNNING이었으면 별도 트랜잭션으로 STOPPED로 바꾸고 `LINE_STOPPED`를 한 번만 보낸다.
-- **FR-PRD-04** 성공 시 한 트랜잭션으로: `vehicle` 생성, LOT별 `lot_consumption`, LOT 잔량 차감(0이면 DEPLETED), `inventory` 차감, `inventory_tx` ISSUE, 계획 `produced_qty + 1`(다 채우면 DONE, 아니면 IN\_PROGRESS), Outbox `PRODUCTION_DONE`. 라인이 STOPPED였으면 RUNNING으로 바꾸고 `LINE_RESUMED`. 커밋 후 `CAR_PRODUCED`.
+- **FR-PRD-01** 차 생산 `POST /api/vehicles` `{specCode?}`: `specCode`는 선택 항목이다. 있으면 해당 사양의 열린 계획(OPEN·IN\_PROGRESS) 중 `due_at`이 가장 이른 것이 후보다. 없으면 열린 계획 전체를 `due_at` 순으로 훑어, 부품이 모두 있어 만들 수 있는 첫 계획으로 생산한다. 열린 계획이 없으면 409 `NO_OPEN_PLAN`. BOM 전개의 기준일은 업무 시각의 오늘이다.
+- **FR-PRD-02** 정전개로 BUY 품목별 필요 수량을 구한다. 필요한 품목의 `inventory` 행을 `item_id` 오름차순으로 `SELECT … FOR UPDATE`로 잠근 뒤, 품목별 AVAILABLE LOT을 `received_at, id` 순으로 잠그고 선입선출로 차감한다(3.2의 잠금 규칙, 교착 방지). 잠금은 다음 순서로 한다: ① 열린 계획들의 사양에 필요한 BUY 품목의 `inventory` 행(`item_id` 오름차순) ② 열린 계획 행(납기 순. 잠금을 기다리는 동안 다른 요청이 계획을 끝냈을 수 있어 최신 값을 다시 읽는다) ③ 고른 계획에 필요한 LOT. 한 차에 같은 품목의 LOT이 여러 개 걸치면 `lot_consumption`에 LOT마다 한 행을 남긴다.
+- **FR-PRD-03** 후보 계획을 전부 만들 수 없을 때만 전체 롤백하고 409 `INSUFFICIENT_STOCK` + `missing: [{itemCode, required, available}]`(가장 이른 계획 기준). `specCode` 없이 호출했고 열린 계획을 전부 만들 수 없을 때만, 라인이 RUNNING이었으면 별도 트랜잭션으로 STOPPED로 바꾸고 `LINE_STOPPED`를 한 번만 보낸다. `specCode`를 지정한 생산이 재고 부족으로 실패하면 409만 주고 라인 상태는 바꾸지 않는다(그 사양만 못 만드는 것이므로). "한 번만"은 별도 트랜잭션에서 RUNNING일 때만 STOPPED로 바꾸고, 실제로 바뀐 경우에만 이벤트를 내는 것으로 보장한다.
+- **FR-PRD-04** 성공 시 한 트랜잭션으로: `vehicle` 생성, LOT별 `lot_consumption`, LOT 잔량 차감(0이면 DEPLETED), `inventory` 차감, `inventory_tx` ISSUE, 계획 `produced_qty + 1`(다 채우면 DONE, 아니면 IN\_PROGRESS), Outbox `PRODUCTION_DONE`. 라인이 STOPPED였으면 RUNNING으로 바꾸고 `LINE_RESUMED`. 커밋 후 `CAR_PRODUCED`. 라인 재개는 `specCode` 유무와 관계없이, 생산에 성공했을 때 정지 상태였다면 한다. M4에서는 앱 내부 이벤트만 발행하고 Outbox `PRODUCTION_DONE`은 M5, WebSocket은 M6에서 붙인다. 라인 상태는 `GET /api/line-status`로 본다.
 
 ### 4.6 추적·품질
 
-- **FR-QA-01** 불량 등록 `POST /api/quality-issues` `{lotNo, source, description}`: LOT을 QUARANTINED로 바꾸고 남은 수량을 `on_hand_qty`에서 뺀다(`inventory_tx` ADJUST). 응답과 `QUALITY_ISSUE` 이벤트에 영향 차량 수와 VIN 목록(최대 200개)을 담는다. DEPLETED LOT에도 등록할 수 있고, 이때는 재고 변동 없이 LOT 상태를 그대로 둔다. 열린 이슈가 이미 있는 LOT이면 409 `ISSUE_ALREADY_OPEN`.
-- **FR-QA-03** 이슈 종료 `POST /api/quality-issues/{issueNo}/close` `{disposition: SCRAP | RELEASE}` → CLOSED. SCRAP은 LOT 잔량을 0으로 하고 DEPLETED로 바꾼다. RELEASE는 LOT을 AVAILABLE로 되돌리고 재고를 복원한다(`inventory_tx` ADJUST). 커밋 후 `QUALITY_ISSUE_CLOSED` 이벤트를 보낸다.
+- **FR-QA-01** 불량 등록 `POST /api/quality-issues` `{lotNo, source, description}`: LOT을 QUARANTINED로 바꾸고 남은 수량을 `on_hand_qty`에서 뺀다(`inventory_tx` ADJUST). 응답과 `QUALITY_ISSUE` 이벤트에 영향 차량 수와 VIN 목록(최대 200개)을 담는다. DEPLETED LOT에도 등록할 수 있고, 이때는 재고 변동 없이 LOT 상태를 그대로 둔다. 열린 이슈가 이미 있는 LOT이면 409 `ISSUE_ALREADY_OPEN`. 격리는 AVAILABLE LOT에만 적용된다.
+- **FR-QA-03** 이슈 종료 `POST /api/quality-issues/{issueNo}/close` `{disposition: SCRAP | RELEASE}` → CLOSED. SCRAP은 LOT 잔량을 0으로 하고 DEPLETED로 바꾼다. RELEASE는 LOT을 AVAILABLE로 되돌리고 재고를 복원한다(`inventory_tx` ADJUST). 커밋 후 `QUALITY_ISSUE_CLOSED` 이벤트를 보낸다. 폐기·복원은 격리 중(QUARANTINED)인 LOT에만 적용한다. DEPLETED LOT에 걸린 이슈는 LOT과 재고를 건드리지 않고 이슈만 닫는다. SCRAP은 격리 때 이미 재고에서 뺐으므로 재고가 바뀌지 않고 `inventory_tx`도 남기지 않는다(LOT 잔량만 0이 된다). OPEN이 아닌 이슈를 닫으려 하면 409 `INVALID_STATE`.
 - **FR-QA-04** 의심 LOT 조회 `GET /api/quality/suspects`: 최근 168시간(가상) 클레임이 3건 이상이고 품질 이슈 이력이 없는(OPEN·CLOSED 모두 없는) LOT 목록.
 - **FR-TRC-01** 정방향 `GET /api/trace/lots/{lotNo}/vehicles?page=&size=`: 이 LOT이 들어간 차량과 투입 수량.
 - **FR-TRC-02** 역방향 `GET /api/trace/vehicles/{vin}/lots`: 품목·LOT·협력사·입고일·수량.
-- **FR-TRC-03** 리콜 대상 `GET /api/recalls`: OPEN이거나 SCRAP으로 종료된 품질 이슈의 LOT이 들어간 차량 전체(중복 제거). RELEASE로 종료된 이슈는 제외한다. 이벤트·스냅샷의 `recall` 값도 같은 기준이다.
-- **FR-QA-02** 정비 클레임 `POST /api/service-claims` `{vin, itemCode, symptom, lotNo?}`: `lotNo`가 있으면 그 차에 투입된 LOT인지 검증하고 쓴다. 없으면 `lot_consumption`에서 그 차·품목의 투입 수량이 가장 많은 LOT(같으면 먼저 입고된 LOT)을 골라 저장한다. 같은 LOT의 클레임이 최근 168시간(가상) 안에 3건 이상이면 `QUALITY_SUSPECT` 이벤트를 보낸다. 자동 불량 등록은 하지 않는다(담당자 판단).
-- **FR-SUP-01** 협력사 통보 `POST /api/suppliers/{code}/notices` `{type: HALT|DELAY|RESUME, fromAt, toAt, message}`: `supplier.status`를 바꾸고 `SUPPLIER_NOTICE` 이벤트. MRP는 상태를 보지 않고 평소처럼 발주한다(지연은 현실처럼 생산 중단으로 드러난다).
+- **FR-TRC-03** 리콜 대상 `GET /api/recalls`: OPEN이거나 SCRAP으로 종료된 품질 이슈의 LOT이 들어간 차량 전체(중복 제거). RELEASE로 종료된 이슈는 제외한다. 이벤트·스냅샷의 `recall` 값도 같은 기준이다. 응답은 차량당 한 행이고, 원인이 된 LOT 번호와 이슈 번호 목록을 함께 담는다.
+- **FR-QA-02** 정비 클레임 `POST /api/service-claims` `{vin, itemCode, symptom, lotNo?}`: `lotNo`가 있으면 그 차에 투입된 LOT인지 검증하고 쓴다. 없으면 `lot_consumption`에서 그 차·품목의 투입 수량이 가장 많은 LOT(같으면 먼저 입고된 LOT)을 골라 저장한다. 같은 LOT의 클레임이 최근 168시간(가상) 안에 3건 이상이면 `QUALITY_SUSPECT` 이벤트를 보낸다. 자동 불량 등록은 하지 않는다(담당자 판단). `lotNo`가 그 차에 투입된 LOT이 아니면 400 `VALIDATION_FAILED`. 그 차에 투입되지 않은 품목의 클레임은 거절하지 않고 LOT 없이(`lot_id` NULL) 저장한다. `QUALITY_SUSPECT`는 3건 이상이 되는 클레임마다 낸다(3건째, 4건째…). 이미 품질 이슈 이력이 있는 LOT은 내지 않는다.
+- **FR-SUP-01** 협력사 통보 `POST /api/suppliers/{code}/notices` `{type: HALT|DELAY|RESUME, fromAt, toAt, message}`: `supplier.status`를 바꾸고 `SUPPLIER_NOTICE` 이벤트. MRP는 상태를 보지 않고 평소처럼 발주한다(지연은 현실처럼 생산 중단으로 드러난다). HALT는 HALTED로, RESUME은 ACTIVE로 바꾸고, DELAY는 상태를 바꾸지 않고 기록만 한다. 통보는 `purchase` 패키지에 둔다(협력사와 주고받는 일).
 
 ### 4.7 본사 ERP 연계
 
