@@ -815,7 +815,7 @@ POST /api/goods-receipts
 
 - [x] **M0 저장소·인프라**: Gradle 멀티 모듈 구조(2장, 앱 뼈대 3개), 버전 고정(`libs.versions.toml`), 루트 `compose.yaml` + `infra/docker-compose.yml`(MySQL과 부품다있소 API만, 스키마 2개·계정 2개), Flyway `V1__schema.sql`(3.1, 위치 `db/migration`·`db/local` 분리), Actuator, GitHub Actions. 완료: `docker compose up` 후 `/actuator/health`가 UP, CI 통과.
 - [x] **M1 마스터·BOM**: 마스터 엔티티 6개(`Supplier`, `Item`, `ItemSupplier`, `Spec`, `SpecOption`, `Bom`. 나머지 엔티티는 각 마일스톤에서), `V2__seed.sql`(3.3), FR-BOM-01\~07, 에러 형식(7.3), `business_clock`을 읽기만 하는 `BusinessClock`(갱신과 API는 M2). 완료: `DA1-PRM` 정전개에 P-LEA는 있고 P-FAB는 없음, LLC가 FR-BOM-07과 일치, 순환 BOM 등록 시 400.
-- [ ] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작, 생산계획 등록·조회 API, 번호 생성기, `PurchaseOrder`의 생성과 SENT 전환(나머지 전이는 M3), `partflow.mrp.enabled`. 완료: 9.2 골든 테스트 통과.
+- [x] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작, 생산계획 등록·조회 API, 번호 생성기, `PurchaseOrder`의 생성과 SENT 전환(나머지 전이는 M3), `partflow.mrp.enabled`. 완료: 9.2 골든 테스트 통과.
 - [ ] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
 - [ ] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.
 - [ ] **M5 ERP 연계**: `mock-erp` 앱, Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 완료: 8.1 연계 테스트 통과.
