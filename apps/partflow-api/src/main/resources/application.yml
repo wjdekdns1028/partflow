@@ -1,3 +1,6 @@
+# 공통 설정. 비밀값은 여기에 두지 않는다.
+# 환경별 값은 application-local.yml / application-prod.yml(커밋 금지) 또는 환경 변수로 준다.
+# 테스트와 CI는 프로필 없이 이 파일과 환경 변수만으로 돈다.
 server:
   port: 8080
 
@@ -15,8 +18,23 @@ spring:
   flyway:
     locations: classpath:db/migration
 
+# MyBatis는 재귀 전개·집계·추적 조회에 쓴다(JPA는 마스터·단건).
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+
+---
+# local 프로필의 동작(비밀값 아님): 시뮬레이터용 시드(db/local)를 함께 읽는다.
+spring:
+  config:
+    activate:
+      on-profile: local
+  flyway:
+    locations: classpath:db/migration,classpath:db/local

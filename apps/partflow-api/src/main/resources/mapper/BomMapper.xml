@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.bom.infra.BomMapper">
+
+    <!-- 적용 규칙(FR-BOM-06): 기준일에 유효한 행만, 사양이 있으면 공통 행과 그 사양의 옵션 행만 -->
+    <sql id="applicable">
+        b.valid_from &lt;= #{date} AND #{date} &lt; b.valid_to
+        <if test="specId != null">
+            AND (b.option_code IS NULL
+                 OR b.option_code IN (SELECT so.option_code FROM spec_option so WHERE so.spec_id = #{specId}))
+        </if>
+    </sql>
+
+    <!--
+      정전개(FR-BOM-04). 루트 바로 아래 행에서 시작해 자식을 부모로 삼아 한 단계씩 내려간다.
+      total_qty는 루트 1개 기준 누적 수량(부모의 total_qty × qty_per).
+      path는 bom id를 이은 값이라, 같은 품목이 여러 경로에 나와도 행이 구분된다.
+    -->
+    <select id="explode" resultType="com.daun.partflow.bom.infra.ExplodeRow">
+        WITH RECURSIVE tree (bom_id, child_item_id, qty_per, option_code, lvl, total_qty, path) AS (
+            SELECT b.id, b.child_item_id, b.qty_per, b.option_code, 1,
+                   CAST(b.qty_per AS SIGNED), CAST(b.id AS CHAR(400))
+            FROM bom b
+            WHERE b.parent_item_id = #{rootItemId}
+              AND <include refid="applicable"/>
+            UNION ALL
+            SELECT b.id, b.child_item_id, b.qty_per, b.option_code, t.lvl + 1,
+                   t.total_qty * b.qty_per, CONCAT(t.path, '/', b.id)
+            FROM tree t
+            JOIN bom b ON b.parent_item_id = t.child_item_id
+            WHERE t.lvl &lt; #{maxDepth}
+              AND <include refid="applicable"/>
+        )
+        SELECT t.path, t.lvl AS level, i.item_code, i.name, i.item_type,
+               t.qty_per, t.total_qty, t.option_code
+        FROM tree t
+        JOIN item i ON i.id = t.child_item_id
+        ORDER BY t.lvl, i.item_code, t.option_code
+    </select>
+
+    <!--
+      역전개(FR-BOM-05). 이 품목을 자식으로 가진 행에서 시작해 부모를 자식으로 삼아 한 단계씩 올라간다.
+      total_qty는 그 상위 품목 1개에 이 품목이 몇 개 들어가는지(경로 기준).
+    -->
+    <select id="whereUsed" resultType="com.daun.partflow.bom.infra.WhereUsedRow">
+        WITH RECURSIVE up (parent_item_id, qty_per, option_code, lvl, total_qty, path) AS (
+            SELECT b.parent_item_id, b.qty_per, b.option_code, 1,
+                   CAST(b.qty_per AS SIGNED), CAST(CONCAT(c.item_code, ' &lt; ', p.item_code) AS CHAR(600))
+            FROM bom b
+            JOIN item c ON c.id = b.child_item_id
+            JOIN item p ON p.id = b.parent_item_id
+            WHERE b.child_item_id = #{itemId}
+              AND b.valid_from &lt;= #{date} AND #{date} &lt; b.valid_to
+            UNION ALL
+            SELECT b.parent_item_id, b.qty_per, b.option_code, u.lvl + 1,
+                   u.total_qty * b.qty_per, CONCAT(u.path, ' &lt; ', p.item_code)
+            FROM up u
+            JOIN bom b ON b.child_item_id = u.parent_item_id
+            JOIN item p ON p.id = b.parent_item_id
+            WHERE u.lvl &lt; #{maxDepth}
+              AND b.valid_from &lt;= #{date} AND #{date} &lt; b.valid_to
+        )
+        SELECT u.lvl AS level, i.item_code, i.name, i.item_type, u.qty_per, u.total_qty, u.option_code, u.path
+        FROM up u
+        JOIN item i ON i.id = u.parent_item_id
+        ORDER BY u.lvl, u.path
+    </select>
+</mapper>

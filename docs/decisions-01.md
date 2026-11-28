@@ -135,3 +135,28 @@ clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. �
 **해석 확정**
 - SHIPPED 상태의 추가 납품은 허용하지 않는다. 한 발주에 운송 중 납품은 1건이다. 납품 등록은 ACKED·PARTIAL에서만 되고, SHIPPED면 409 `INVALID_STATE`.
 - `quality_issue.disposition`·`closed_at` 컬럼, 생산 응답의 `specCode`, 협력사 발주 조회 응답의 `urgent`·`late`·출하 가능 잔량, `KPI` 이벤트 필드 이름, 스텝 간격 `1초 ÷ 배속`은 반영된 그대로 확정한다.
+
+## 추가 결정 2 (M0 이후 작업 방식)
+
+- **프로필과 설정 파일 (C4 수정)**: 프로필 이름을 `dev`에서 `local`로 바꾸고 `prod`를 둔다. Flyway 위치는 `db/migration`과 `db/local`. `application.yml`(공통, 커밋)과 `application-local.yml`·`application-prod.yml`(접속 정보·비밀값, 커밋 금지)로 나눈다.
+- **브랜치**: `main` ← `develop` ← 기능 브랜치. 기능 브랜치는 PR로 `develop`에, 마일스톤이 끝나면 `develop`을 PR로 `main`에 머지한다.
+- **커밋**: 메시지는 한국어, AI 도구 표시는 넣지 않는다. 푸시는 사용자 확인 후에 한다.
+- **CI/CD**: CI(빌드·테스트·이미지 빌드)만 한다. 배포는 범위에 없다.
+
+## 추가 결정 3 (M1 계획)
+
+- **master 패키지**: 품목·협력사·사양은 `bom`이 아니라 `master` 패키지에 둔다. 여러 패키지가 함께 쓰는 데이터라 `bom`에 의존이 몰리지 않게 한다.
+- **업무 시계**: M1에서 `business_clock`을 읽기만 하는 `BusinessClock`을 만든다. 갱신과 API는 M2.
+- **1행짜리 테이블 초기값**: `business_clock`은 `2026-12-01T06:00`·배속 0, `line_status`는 RUNNING. `/api/admin/reset`도 같은 값으로 복원한다(구현은 해당 마일스톤).
+- **시드의 빈 값**: BOM `valid_from`은 `2026-01-01`, FG·ASSY의 `short_code`는 `DA1`·`SEAT`·`DOOR`, `inventory` 행은 BUY 품목 7개만.
+- **LLC**: 유효기간·옵션과 관계없이 모든 BOM 행으로 계산한다.
+- **엔티티 범위**: M1은 마스터 6개만. 나머지는 각 마일스톤에서 만든다.
+- **역전개 응답**: 평면 목록. 같은 품목이 여러 경로로 쓰이면 경로마다 한 행.
+- **ENUM 매핑**: `@JdbcTypeCode(SqlTypes.ENUM)`부터 시도하고, 안 되면 멈추고 보고한다.
+
+## 추가 결정 4 (M1 구현 중)
+
+- **코드 중복**: 품목·협력사·사양 코드 중복은 409 `DUPLICATE_CODE`로 통일한다(`details`에 필드명과 값).
+- **비활성 품목**: BOM 등록 때 부모나 자식이 비활성 품목이면 409 `ITEM_INACTIVE`.
+- **`INTERNAL_ERROR`**: 응답에 예외 메시지와 스택을 넣지 않고 로그에만 남긴다.
+- **그대로 확정**: 순환·깊이는 모든 BOM 행으로 판정, 역전개의 `qtyPer`·`optionCode`는 경로의 마지막 연결 값, 품목 수정은 이름·계획 값만.
