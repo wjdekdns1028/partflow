@@ -63,6 +63,15 @@ public class ProductionPlan {
         return plan;
     }
 
+    /** 차 한 대를 만들었다. 다 채우면 DONE, 아니면 IN_PROGRESS. */
+    public void produceOne() {
+        if (status != PlanStatus.OPEN && status != PlanStatus.IN_PROGRESS) {
+            throw new IllegalStateException("계획 " + planNo + "은(는) " + status + " 상태라 생산할 수 없습니다");
+        }
+        producedQty += 1;
+        status = producedQty >= qty ? PlanStatus.DONE : PlanStatus.IN_PROGRESS;
+    }
+
     /** 아직 만들지 않은 대수. MRP의 소요 계산에 쓴다. */
     public int remainingQty() {
         return qty - producedQty;

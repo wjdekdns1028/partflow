@@ -65,6 +65,47 @@ public class Lot {
         return lot;
     }
 
+    /** 생산 투입: 잔량을 줄이고, 0이 되면 DEPLETED. AVAILABLE LOT에서만 쓸 수 있다. */
+    public void consume(int qty) {
+        if (status != LotStatus.AVAILABLE) {
+            throw new IllegalStateException("LOT " + lotNo + "은(는) " + status + " 상태라 쓸 수 없습니다");
+        }
+        if (qty <= 0 || qty > remainingQty) {
+            throw new IllegalStateException("LOT " + lotNo + "의 잔량 " + remainingQty + "에서 " + qty + "을(를) 쓸 수 없습니다");
+        }
+        remainingQty -= qty;
+        if (remainingQty == 0) {
+            status = LotStatus.DEPLETED;
+        }
+    }
+
+    /** 불량 등록: AVAILABLE → QUARANTINED. 잔량은 그대로 두고 생산에서 뺀다. */
+    public void quarantine() {
+        if (status != LotStatus.AVAILABLE) {
+            throw new IllegalStateException("LOT " + lotNo + "은(는) " + status + " 상태라 격리할 수 없습니다");
+        }
+        status = LotStatus.QUARANTINED;
+    }
+
+    /** 폐기: 격리 중인 LOT의 잔량을 0으로 하고 DEPLETED. */
+    public void scrap() {
+        requireQuarantined("폐기");
+        remainingQty = 0;
+        status = LotStatus.DEPLETED;
+    }
+
+    /** 복원: 격리 중인 LOT을 다시 AVAILABLE로. */
+    public void release() {
+        requireQuarantined("복원");
+        status = LotStatus.AVAILABLE;
+    }
+
+    private void requireQuarantined(String action) {
+        if (status != LotStatus.QUARANTINED) {
+            throw new IllegalStateException("LOT " + lotNo + "은(는) " + status + " 상태라 " + action + "할 수 없습니다");
+        }
+    }
+
     public Long getId() {
         return id;
     }
