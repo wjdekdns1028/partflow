@@ -1,5 +1,5 @@
 # 경로는 저장소 루트 기준이다(루트 compose.yaml이 project_directory를 루트로 지정).
-# 마일스톤마다 서비스를 추가한다: mock-erp(M5), simulator(M7), world-3d(M8), prometheus·grafana(M9).
+# 마일스톤마다 서비스를 추가한다: simulator(M7), world-3d(M8), prometheus·grafana(M9).
 services:
   mysql:
     image: mysql:8.0
@@ -30,8 +30,24 @@ services:
       PARTFLOW_DB_URL: jdbc:mysql://mysql:3306/partflow
       PARTFLOW_DB_USER: partflow
       PARTFLOW_DB_PASSWORD: ${PARTFLOW_DB_PASSWORD}
+      PARTFLOW_ERP_BASE_URL: http://mock-erp:8082
     ports:
       - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # 가상 ERP: 본사 ERP를 흉내 낸다. 부품다있소와는 HTTP로만 통신하고, 같은 MySQL의 erp 스키마를 따로 쓴다.
+  mock-erp:
+    build:
+      context: .
+      dockerfile: apps/mock-erp/Dockerfile
+    environment:
+      ERP_DB_URL: jdbc:mysql://mysql:3306/erp
+      ERP_DB_USER: erp
+      ERP_DB_PASSWORD: ${ERP_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:8082:8082"
     depends_on:
       mysql:
         condition: service_healthy

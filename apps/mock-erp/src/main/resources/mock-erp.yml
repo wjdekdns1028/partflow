@@ -1,0 +1,21 @@
+# 가상 ERP 설정. 파일 이름이 application.yml이 아닌 이유:
+# 부품다있소의 연계 테스트가 이 앱을 같은 JVM에 띄울 때 두 앱의 설정 파일이 섞이지 않게 하려는 것이다.
+# (MockErpApplication이 spring.config.name=mock-erp로 지정한다.)
+server:
+  port: 8082
+
+spring:
+  application:
+    name: mock-erp
+  datasource:
+    url: ${ERP_DB_URL:jdbc:mysql://localhost:3306/erp}
+    username: ${ERP_DB_USER:erp}
+    password: ${ERP_DB_PASSWORD:}
+  flyway:
+    locations: classpath:db/erp
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
