@@ -48,9 +48,10 @@ public class MrpRunRecorder {
     /** 실패한 실행을 같은 행으로 다시 시작한다: RUNNING으로 바꾸고 기존 결과를 지운다. */
     @Transactional
     public MrpRun beginRestart(String runNo) {
+        // 잠금이 트랜잭션의 첫 문장이어야 그 뒤의 조회가 최신 모습을 본다(일반 조회는 첫 조회 시점만 본다).
+        requireNoneRunning();
         MrpRun run = runRepository.findByRunNo(runNo)
                 .orElseThrow(() -> BusinessException.notFound("MRP 실행", runNo));
-        requireNoneRunning();
         run.restart(realNow());
         mrpMapper.deleteResults(run.getId());
         return run;
