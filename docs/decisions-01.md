@@ -197,3 +197,17 @@ clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. �
 - **납품 지연**: `newEta`는 기존 eta보다 늦어야 한다.
 - **연계와 방송**: 앱 내부 이벤트만 발행한다(Outbox는 M5, WebSocket은 M6).
 - **낙관적 락 구현**: M9에서 만든다. M3는 전략 인터페이스와 비관적 락만.
+
+## 추가 결정 8 (M4 계획)
+
+- **VIN**: 글자는 사양 코드의 `-` 뒤 첫 글자, 순번은 `number_sequence`.
+- **생산 잠금 순서**: inventory(`item_id` 오름차순) → production_plan → lot.
+- **재고 부족과 라인**: `specCode`를 지정한 생산이 실패하면 409만 주고 라인 상태는 바꾸지 않는다. `LINE_STOPPED`는 `specCode` 없이 호출했고 열린 계획을 전부 만들 수 없을 때만. 생산에 성공하면 `specCode` 유무와 관계없이 정지 상태였던 라인을 재개한다.
+- **라인 정지 "한 번만"**: 별도 트랜잭션에서 RUNNING일 때만 STOPPED로 바꾸고, 실제로 바뀐 경우에만 이벤트.
+- **DEPLETED LOT에 걸린 이슈의 종료**: LOT과 재고는 건드리지 않고 이슈만 닫는다.
+- **SCRAP의 재고 이력**: 남기지 않는다(격리 때 이미 뺐다).
+- **클레임**: `lotNo` 검증 실패는 400. 투입되지 않은 품목의 클레임은 LOT 없이 저장.
+- **`QUALITY_SUSPECT`**: 3건 이상이 되는 클레임마다. 이슈 이력이 있는 LOT은 내지 않는다.
+- **리콜 목록**: 차량당 한 행, LOT 번호와 이슈 번호 목록 포함.
+- **협력사 통보**: HALT → HALTED, RESUME → ACTIVE, DELAY는 기록만. `purchase` 패키지.
+- **연계와 방송**: 앱 내부 이벤트만(Outbox는 M5, WebSocket은 M6).

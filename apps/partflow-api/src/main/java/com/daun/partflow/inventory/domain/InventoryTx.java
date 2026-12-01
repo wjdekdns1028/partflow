@@ -69,6 +69,33 @@ public class InventoryTx {
         return tx;
     }
 
+    /** 생산 투입 이력(출고는 음수). 참조는 차량이다. */
+    public static InventoryTx issue(Long itemId, Long lotId, int qty, Long vehicleId, LocalDateTime businessAt) {
+        InventoryTx tx = new InventoryTx();
+        tx.itemId = itemId;
+        tx.lotId = lotId;
+        tx.txType = TxType.ISSUE;
+        tx.qty = -qty;
+        tx.refType = "VEHICLE";
+        tx.refId = vehicleId;
+        tx.businessAt = businessAt;
+        return tx;
+    }
+
+    /** 조정 이력(격리로 빼면 음수, 복원으로 되돌리면 양수). 참조는 품질 이슈다. */
+    public static InventoryTx adjust(Long itemId, Long lotId, int signedQty, Long qualityIssueId,
+            LocalDateTime businessAt) {
+        InventoryTx tx = new InventoryTx();
+        tx.itemId = itemId;
+        tx.lotId = lotId;
+        tx.txType = TxType.ADJUST;
+        tx.qty = signedQty;
+        tx.refType = "QI";
+        tx.refId = qualityIssueId;
+        tx.businessAt = businessAt;
+        return tx;
+    }
+
     public Long getId() {
         return id;
     }

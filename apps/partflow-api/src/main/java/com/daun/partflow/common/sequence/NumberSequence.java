@@ -35,7 +35,9 @@ public class NumberSequence {
         return key + "-" + String.format("%0" + digits + "d", nextValue(key));
     }
 
-    private int nextValue(String key) {
+    /** 날짜 없이 키 하나로 계속 이어지는 일련번호(예: VIN 순번). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int nextValue(String key) {
         // 행이 없으면 1로 만들고, 있으면 1 올린다. 이 문장이 행을 잠그므로 바로 읽은 값이 내 번호다.
         jdbc.update("""
                 INSERT INTO number_sequence (seq_key, last_no) VALUES (?, 1)

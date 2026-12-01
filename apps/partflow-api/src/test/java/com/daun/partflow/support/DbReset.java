@@ -17,6 +17,14 @@ public class DbReset {
     }
 
     public void toSeed() {
+        // 생산·품질·통보 기록을 지우고 라인과 협력사 상태를 시드 값으로 되돌린다.
+        jdbc.update("DELETE FROM service_claim");
+        jdbc.update("DELETE FROM quality_issue");
+        jdbc.update("DELETE FROM supplier_notice");
+        jdbc.update("DELETE FROM lot_consumption");
+        jdbc.update("DELETE FROM vehicle");
+        jdbc.update("UPDATE line_status SET status = 'RUNNING', reason = NULL, changed_at = '2026-12-01 06:00:00' WHERE id = 1");
+        jdbc.update("UPDATE supplier SET status = 'ACTIVE'");
         // 입고·납품·발주와 그로 생긴 LOT·재고 이력을 지우고, 재고를 시드(INIT LOT) 값으로 되돌린다.
         jdbc.update("DELETE FROM goods_receipt");
         jdbc.update("DELETE FROM delivery");
