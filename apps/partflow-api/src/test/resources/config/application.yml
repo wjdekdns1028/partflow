@@ -1,0 +1,5 @@
+# 테스트 공통 설정. main의 application.yml 위에 덧씌워진다(classpath:/config/ 가 더 높은 우선순위다).
+partflow:
+  erp:
+    relay:
+      enabled: false   # 가상 ERP 없이 도는 테스트에서는 Relay 스케줄러를 끈다. 연계 테스트에서만 켠다.

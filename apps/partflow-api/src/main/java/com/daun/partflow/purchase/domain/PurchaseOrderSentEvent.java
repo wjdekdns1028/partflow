@@ -6,5 +6,5 @@ import java.time.LocalDateTime;
  * 발주가 SENT가 됐다는 앱 내부 이벤트.
  * Outbox 적재(M5)와 WebSocket PO_SENT 방송(M6)은 이 이벤트에 붙인다.
  */
-public record PurchaseOrderSentEvent(String poNo, Long supplierId, Long itemId, int qty, LocalDateTime needBy) {
+public record PurchaseOrderSentEvent(Long poId, String poNo, Long supplierId, Long itemId, int qty, LocalDateTime needBy) {
 }

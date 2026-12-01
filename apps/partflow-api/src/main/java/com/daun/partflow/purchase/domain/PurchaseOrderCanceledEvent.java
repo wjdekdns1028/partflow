@@ -5,5 +5,5 @@ package com.daun.partflow.purchase.domain;
  * Outbox PURCHASE_ORDER_CANCEL 적재(M5)는 이 이벤트에 붙인다. CREATED에서 취소하면 발행하지 않는다
  * (ERP에 보낸 적이 없으므로).
  */
-public record PurchaseOrderCanceledEvent(String poNo, Long supplierId, Long itemId, int qty) {
+public record PurchaseOrderCanceledEvent(Long poId, String poNo, Long supplierId, Long itemId, int qty) {
 }

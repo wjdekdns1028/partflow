@@ -106,10 +106,10 @@ public class PurchaseOrder {
         return po;
     }
 
-    /** CREATED → SENT (발주 전송). */
+    /** CREATED → SENT (발주 전송). 이벤트에 id가 담기므로 저장된 발주에서 부른다. */
     public PurchaseOrderSentEvent send() {
         transitionTo(PoStatus.SENT, "전송");
-        return new PurchaseOrderSentEvent(poNo, supplierId, itemId, qty, needBy);
+        return new PurchaseOrderSentEvent(id, poNo, supplierId, itemId, qty, needBy);
     }
 
     /** SENT → ACKED (협력사 확인). */
@@ -139,7 +139,7 @@ public class PurchaseOrder {
         boolean wasSent = status == PoStatus.SENT;
         transitionTo(PoStatus.CANCELED, "취소");
         return wasSent
-                ? Optional.of(new PurchaseOrderCanceledEvent(poNo, supplierId, itemId, qty))
+                ? Optional.of(new PurchaseOrderCanceledEvent(id, poNo, supplierId, itemId, qty))
                 : Optional.empty();
     }
 

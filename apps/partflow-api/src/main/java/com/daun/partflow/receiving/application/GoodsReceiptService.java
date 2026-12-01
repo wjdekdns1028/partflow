@@ -114,8 +114,10 @@ public class GoodsReceiptService {
         delivery.arrive();
         po.receive(request.passQty());
 
-        events.publishEvent(new GoodsReceivedEvent(grNo, delivery.getDeliveryNo(), lotNo, item.getItemCode(),
-                request.passQty(), request.failQty(), onHand));
+        grRepository.flush();
+        poRepository.flush();
+        events.publishEvent(new GoodsReceivedEvent(gr.getId(), grNo, delivery.getDeliveryNo(), po.getPoNo(), lotNo,
+                item.getItemCode(), request.passQty(), request.failQty(), onHand, now));
         return new Received(new GoodsReceiptResponse(grNo, lotNo, request.passQty(), request.failQty(),
                 po.getPoNo(), po.getStatus().name(), onHand), true);
     }
