@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.quality.infra.QualityMapper">
+
+    <sql id="issueSelect">
+        SELECT q.issue_no AS issueNo, l.lot_no AS lotNo, i.item_code AS itemCode, s.supplier_code AS supplierCode,
+               q.source AS source, q.description AS description, q.status AS status, q.disposition AS disposition,
+               q.reported_at AS reportedAt, q.closed_at AS closedAt,
+               (SELECT COUNT(DISTINCT lc.vehicle_id) FROM lot_consumption lc WHERE lc.lot_id = q.lot_id) AS affectedCount
+        FROM quality_issue q
+        JOIN lot l ON l.id = q.lot_id
+        JOIN item i ON i.id = l.item_id
+        LEFT JOIN supplier s ON s.id = l.supplier_id
+    </sql>
+
+    <select id="findIssue" resultType="com.daun.partflow.quality.infra.QualityMapper$IssueRow">
+        <include refid="issueSelect"/>
+        WHERE q.issue_no = #{issueNo}
+    </select>
+
+    <select id="findIssues" resultType="com.daun.partflow.quality.infra.QualityMapper$IssueRow">
+        <include refid="issueSelect"/>
+        <where>
+            <if test="status != null">q.status = #{status}</if>
+        </where>
+        ORDER BY q.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countIssues" resultType="long">
+        SELECT COUNT(*) FROM quality_issue q
+        <where>
+            <if test="status != null">q.status = #{status}</if>
+        </where>
+    </select>
+
+    <!--
+      리콜 대상(FR-TRC-03): OPEN이거나 SCRAP으로 종료된 이슈의 LOT이 들어간 차량. RELEASE로 종료된 이슈는 제외.
+      차량당 한 행이고, 원인이 된 LOT 번호와 이슈 번호를 쉼표로 이어 담는다.
+    -->
+    <sql id="recallFrom">
+        FROM quality_issue q
+        JOIN lot l ON l.id = q.lot_id
+        JOIN lot_consumption lc ON lc.lot_id = q.lot_id
+        JOIN vehicle v ON v.id = lc.vehicle_id
+        JOIN spec s ON s.id = v.spec_id
+        WHERE q.status = 'OPEN' OR (q.status = 'CLOSED' AND q.disposition = 'SCRAP')
+    </sql>
+
+    <select id="findRecalls" resultType="com.daun.partflow.quality.infra.QualityMapper$RecallRow">
+        SELECT v.vin AS vin, s.spec_code AS specCode, v.produced_at AS producedAt,
+               GROUP_CONCAT(DISTINCT l.lot_no ORDER BY l.lot_no) AS lotNos,
+               GROUP_CONCAT(DISTINCT q.issue_no ORDER BY q.issue_no) AS issueNos
+        <include refid="recallFrom"/>
+        GROUP BY v.id, v.vin, s.spec_code, v.produced_at
+        ORDER BY v.produced_at, v.id
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countRecalls" resultType="long">
+        SELECT COUNT(DISTINCT v.id)
+        <include refid="recallFrom"/>
+    </select>
+</mapper>
