@@ -107,8 +107,9 @@ public class PurchaseOrderService {
     @Transactional
     public PurchaseOrderResponse send(String poNo) {
         PurchaseOrder po = lock(poNo);
-        events.publishEvent(po.send());
+        var sent = po.send();
         poRepository.flush();
+        events.publishEvent(sent);
         return response(poNo);
     }
 
@@ -123,8 +124,9 @@ public class PurchaseOrderService {
     /** CREATED·SENT → CANCELED (FR-PO-05). SENT였으면 ERP에 알릴 이벤트를 발행한다. */
     @Transactional
     public PurchaseOrderResponse cancel(String poNo) {
-        lock(poNo).cancel().ifPresent(events::publishEvent);
+        var canceled = lock(poNo).cancel();
         poRepository.flush();
+        canceled.ifPresent(events::publishEvent);
         return response(poNo);
     }
 
