@@ -84,6 +84,60 @@ public class InterfaceOutbox {
         return outbox;
     }
 
+    public boolean isSending() {
+        return status == OutboxStatus.SENDING;
+    }
+
+    /** 전송 성공(2xx 또는 이미 받은 전표라는 409). SENDING → SENT */
+    public void markSent(LocalDateTime now) {
+        requireSending("전송 완료 처리");
+        this.status = OutboxStatus.SENT;
+        this.sentAt = now;
+        this.lockedUntil = null;
+        this.lastError = null;
+    }
+
+    /** 일시적 실패(5xx, 타임아웃, 연결 실패). SENDING → RETRY, 지정한 시각 뒤에 다시 보낸다. */
+    public void scheduleRetry(int retryCount, LocalDateTime nextRetryAt, String error) {
+        requireSending("재시도 예약");
+        this.status = OutboxStatus.RETRY;
+        this.retryCount = retryCount;
+        this.nextRetryAt = nextRetryAt;
+        this.lockedUntil = null;
+        this.lastError = truncate(error);
+    }
+
+    /** 자동 재시도를 끝낸다. SENDING → FAILED. 이후에는 수동 재처리로만 다시 보낸다. */
+    public void markFailed(int retryCount, String error) {
+        requireSending("실패 처리");
+        this.status = OutboxStatus.FAILED;
+        this.retryCount = retryCount;
+        this.lockedUntil = null;
+        this.lastError = truncate(error);
+    }
+
+    /** 수동 재처리(FR-ERP-05). FAILED → RETRY, 횟수를 0으로 되돌리고 바로 보낼 수 있게 한다. */
+    public void retryManually(LocalDateTime now) {
+        if (status != OutboxStatus.FAILED) {
+            throw new com.daun.partflow.common.error.BusinessException(
+                    com.daun.partflow.common.error.ErrorCode.INVALID_STATE,
+                    "Outbox " + id + "은(는) " + status + " 상태라 재처리할 수 없습니다(FAILED만 가능)");
+        }
+        this.status = OutboxStatus.RETRY;
+        this.retryCount = 0;
+        this.nextRetryAt = now;
+    }
+
+    private void requireSending(String action) {
+        if (status != OutboxStatus.SENDING) {
+            throw new IllegalStateException("Outbox " + id + "은(는) " + status + " 상태라 " + action + "할 수 없습니다");
+        }
+    }
+
+    private static String truncate(String error) {
+        return error == null || error.length() <= MAX_ERROR_LENGTH ? error : error.substring(0, MAX_ERROR_LENGTH);
+    }
+
     public Long getId() {
         return id;
     }
