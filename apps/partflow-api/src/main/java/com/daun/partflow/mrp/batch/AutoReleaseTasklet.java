@@ -5,6 +5,7 @@ import com.daun.partflow.mrp.application.MrpProperties;
 import com.daun.partflow.mrp.infra.MrpMapper;
 import com.daun.partflow.mrp.infra.MrpRows.ReleaseCandidate;
 import com.daun.partflow.purchase.domain.PurchaseOrder;
+import com.daun.partflow.purchase.domain.PurchaseOrderSentEvent;
 import com.daun.partflow.purchase.infra.PurchaseOrderRepository;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -69,8 +70,11 @@ public class AutoReleaseTasklet implements Tasklet {
             String poNo = numberSequence.next("PO", baseAt.toLocalDate(), 4);
             PurchaseOrder po = PurchaseOrder.createFromMrp(poNo, c.supplierId(), c.itemId(), c.plannedQty(),
                     c.unitPrice(), runId, c.orderBy(), c.needBy(), c.late());
-            events.publishEvent(po.send());
+            // 저장을 먼저 해서 id를 받은 뒤 전송한다. 이벤트를 받는 쪽(Outbox 적재)이 발주 id와 행을 쓴다.
             purchaseOrderRepository.save(po);
+            PurchaseOrderSentEvent sent = po.send();
+            purchaseOrderRepository.flush();
+            events.publishEvent(sent);
         }
         contribution.incrementWriteCount(candidates.size());
         return RepeatStatus.FINISHED;

@@ -28,6 +28,20 @@ partflow:
     enabled: true                 # false면 시계 트리거 MRP를 하지 않는다(BASELINE 모드)
     auto-release: true            # 계산 뒤 발주를 자동으로 만들고 SENT로 보낸다
     horizon-hours: 72             # 기준 시각 + 이 시간 안에 납기가 오는 계획만 본다
+  # 본사 ERP 연계(FR-ERP-01~05). 시간 값은 모두 실제 시간이다.
+  erp:
+    base-url: ${PARTFLOW_ERP_BASE_URL:http://localhost:8082}
+    timeout-ms: 2000              # 전송 타임아웃(연결·응답)
+    relay:
+      enabled: true               # false면 Relay 스케줄러를 띄우지 않는다
+      fixed-delay-ms: 1000        # 한 번 돌고 나서 다음에 돌 때까지
+      batch-size: 20              # 한 번에 집는 건수
+      parallelism: 10             # 동시에 보내는 건수
+      lock-seconds: 30            # SENDING으로 잡아 두는 시간. 지나면 다시 대상이 된다
+    retry:
+      max-attempts: 5             # 이 횟수만큼 실패하면 FAILED
+      base-ms: 1000               # 간격 = min(base × 2^retry_count, max)
+      max-ms: 60000
 
 # MyBatis는 재귀 전개·집계·추적 조회에 쓴다(JPA는 마스터·단건).
 mybatis:

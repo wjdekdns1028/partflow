@@ -17,6 +17,8 @@ public class DbReset {
     }
 
     public void toSeed() {
+        jdbc.update("DELETE FROM interface_log");
+        jdbc.update("DELETE FROM interface_outbox");
         // 생산·품질·통보 기록을 지우고 라인과 협력사 상태를 시드 값으로 되돌린다.
         jdbc.update("DELETE FROM service_claim");
         jdbc.update("DELETE FROM quality_issue");

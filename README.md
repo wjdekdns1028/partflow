@@ -10,7 +10,8 @@
 ```bash
 cp .env.example .env   # 비밀번호를 바꾼다 (local 프로필로 뜬다)
 docker compose up --build
-curl http://localhost:8080/actuator/health
+curl http://localhost:8080/actuator/health   # 부품다있소 API
+curl http://localhost:8082/actuator/health   # 가상 ERP
 ```
 
 ### IDE에서 직접 실행할 때
@@ -33,6 +34,11 @@ spring:
 ./gradlew build        # Docker 필요(Testcontainers)
 ```
 
+## 알려진 한계
+
+- **ERP 전송 순서**: 같은 발주의 구매오더와 취소 전표가 재시도 때문에 순서가 바뀌어 ERP에 도착할 수 있다. 가상 ERP는 전표를 따로 저장만 하므로 문제가 없지만, 실제 ERP라면 같은 발주의 전표는 순서를 보장해야 한다.
+- **Relay는 단일 인스턴스 전제**: 행을 `SKIP LOCKED`로 집으므로 여러 인스턴스가 같은 행을 동시에 보내지는 않지만, 잠금 시간(30초)이 지나면 다시 집힐 수 있다. 이 경우의 중복 전송은 멱등키로 막는다.
+
 ## 진행 상황
 
 - [x] M0 저장소·인프라
@@ -40,4 +46,5 @@ spring:
 - [x] M2 시계·MRP
 - [x] M3 발주·납품·입고
 - [x] M4 생산·추적·품질
-- [ ] M5 ERP 연계
+- [x] M5 ERP 연계
+- [ ] M6 이벤트·3D용 API
