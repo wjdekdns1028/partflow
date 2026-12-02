@@ -72,9 +72,9 @@ public class AutoReleaseTasklet implements Tasklet {
                     c.unitPrice(), runId, c.orderBy(), c.needBy(), c.late());
             // 저장을 먼저 해서 id를 받은 뒤 전송한다. 이벤트를 받는 쪽(Outbox 적재)이 발주 id와 행을 쓴다.
             purchaseOrderRepository.save(po);
-            PurchaseOrderSentEvent sent = po.send();
+            po.send();
             purchaseOrderRepository.flush();
-            events.publishEvent(sent);
+            events.publishEvent(po.sentEvent(c.supplierCode(), c.itemCode()));
         }
         contribution.incrementWriteCount(candidates.size());
         return RepeatStatus.FINISHED;

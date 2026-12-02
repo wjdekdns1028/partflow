@@ -57,10 +57,11 @@
     <!-- Step 3 입력: 발주량이 있는 품목. 기본 협력사나 그 협력사의 단가가 없으면 supplierId·unitPrice가 NULL이다. -->
     <select id="findReleaseCandidates" resultType="com.daun.partflow.mrp.infra.MrpRows$ReleaseCandidate">
         SELECT i.id AS itemId, i.item_code AS itemCode, i.default_supplier_id AS supplierId,
-               isup.unit_price AS unitPrice, r.planned_qty AS plannedQty,
+               s.supplier_code AS supplierCode, isup.unit_price AS unitPrice, r.planned_qty AS plannedQty,
                r.need_by AS needBy, r.order_by AS orderBy, r.late AS late
         FROM mrp_result r
         JOIN item i ON i.id = r.item_id
+        LEFT JOIN supplier s ON s.id = i.default_supplier_id
         LEFT JOIN item_supplier isup ON isup.item_id = i.id AND isup.supplier_id = i.default_supplier_id
         WHERE r.mrp_run_id = #{runId} AND r.planned_qty &gt; 0
         ORDER BY r.low_level_code, i.item_code
