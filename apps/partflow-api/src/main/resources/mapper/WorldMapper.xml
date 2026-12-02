@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.world.infra.WorldMapper">
+
+    <!-- ===== 스냅샷 (요구사항 6.6) ===== -->
+
+    <select id="findClock" resultType="com.daun.partflow.world.infra.WorldMapper$ClockRow">
+        SELECT sim_time AS simTime, speed AS speed FROM business_clock WHERE id = 1
+    </select>
+
+    <select id="countVehicles" resultType="long">
+        SELECT COUNT(*) FROM vehicle
+    </select>
+
+    <select id="findSuppliers" resultType="com.daun.partflow.world.infra.WorldMapper$SupplierRow">
+        SELECT supplier_code AS code, name AS name, status AS status
+        FROM supplier
+        ORDER BY supplier_code
+    </select>
+
+    <select id="findInTransit" resultType="com.daun.partflow.world.infra.WorldMapper$InTransitRow">
+        SELECT d.delivery_no AS deliveryNo, s.supplier_code AS supplierCode,
+               d.shipped_at AS shippedAt, d.eta AS eta, d.eta &gt; po.need_by AS late
+        FROM delivery d
+        JOIN purchase_order po ON po.id = d.po_id
+        JOIN supplier s ON s.id = po.supplier_id
+        WHERE d.status = 'IN_TRANSIT'
+        ORDER BY d.eta, d.id
+    </select>
+
+    <!-- recall: OPEN이거나 SCRAP으로 종료된 이슈의 LOT이 들어간 차(QualityMapper의 리콜 조건과 같다). -->
+    <select id="findRecentVehicles" resultType="com.daun.partflow.world.infra.WorldMapper$VehicleRow">
+        SELECT v.vin AS vin, s.spec_code AS specCode, v.produced_at AS producedAt,
+               EXISTS (
+                   SELECT 1
+                   FROM lot_consumption lc
+                   JOIN quality_issue q ON q.lot_id = lc.lot_id
+                   WHERE lc.vehicle_id = v.id
+                     AND (q.status = 'OPEN' OR (q.status = 'CLOSED' AND q.disposition = 'SCRAP'))
+               ) AS recall
+        FROM vehicle v
+        JOIN spec s ON s.id = v.spec_id
+        ORDER BY v.produced_at DESC, v.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="findOpenIssues" resultType="com.daun.partflow.world.infra.WorldMapper$OpenIssueRow">
+        SELECT q.issue_no AS issueNo, l.lot_no AS lotNo, s.supplier_code AS supplierCode
+        FROM quality_issue q
+        JOIN lot l ON l.id = q.lot_id
+        LEFT JOIN supplier s ON s.id = l.supplier_id
+        WHERE q.status = 'OPEN'
+        ORDER BY q.id
+    </select>
+
+    <!-- ===== 공장 패널 (요구사항 6.3, 6.7) ===== -->
+
+    <select id="findStock" resultType="com.daun.partflow.world.infra.WorldMapper$StockRow">
+        SELECT i.id AS itemId, i.item_code AS itemCode, i.name AS name, inv.on_hand_qty AS onHandQty
+        FROM inventory inv
+        JOIN item i ON i.id = inv.item_id
+        ORDER BY i.item_code
+    </select>
+
+    <select id="findOpenOrders" resultType="com.daun.partflow.world.infra.WorldMapper$OpenOrderRow">
+        SELECT po.po_no AS poNo, s.supplier_code AS supplierCode, i.item_code AS itemCode,
+               po.qty AS qty, po.received_qty AS receivedQty, po.status AS status,
+               po.need_by AS needBy, po.late AS late
+        FROM purchase_order po
+        JOIN supplier s ON s.id = po.supplier_id
+        JOIN item i ON i.id = po.item_id
+        WHERE po.status IN ('CREATED', 'SENT', 'ACKED', 'SHIPPED', 'PARTIAL')
+        ORDER BY po.need_by, po.id
+    </select>
+
+    <!-- ===== 협력사 패널 (요구사항 6.3, 6.7) ===== -->
+
+    <!-- 지연 횟수 = eta가 발주 납기보다 늦은 납품 수. 지연 통보로 eta가 바뀌면 바뀐 값으로 센다. -->
+    <select id="findDeliveryStat" resultType="com.daun.partflow.world.infra.WorldMapper$DeliveryStat">
+        SELECT COUNT(*) AS deliveryCount,
+               COALESCE(SUM(CASE WHEN d.eta &gt; po.need_by THEN 1 ELSE 0 END), 0) AS lateCount
+        FROM delivery d
+        JOIN purchase_order po ON po.id = d.po_id
+        WHERE po.supplier_id = #{supplierId}
+    </select>
+
+    <select id="findRecentLots" resultType="com.daun.partflow.world.infra.WorldMapper$LotRow">
+        SELECT l.lot_no AS lotNo, i.item_code AS itemCode, l.received_qty AS receivedQty,
+               l.remaining_qty AS remainingQty, l.status AS status, l.received_at AS receivedAt
+        FROM lot l
+        JOIN item i ON i.id = l.item_id
+        WHERE l.supplier_id = #{supplierId}
+        ORDER BY l.received_at DESC, l.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="findRecentNotices" resultType="com.daun.partflow.world.infra.WorldMapper$NoticeRow">
+        SELECT n.notice_type AS type, n.from_at AS fromAt, n.to_at AS toAt, n.message AS message
+        FROM supplier_notice n
+        WHERE n.supplier_id = #{supplierId}
+        ORDER BY n.id DESC
+        LIMIT #{limit}
+    </select>
+</mapper>
