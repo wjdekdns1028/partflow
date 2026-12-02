@@ -497,16 +497,16 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 | GOODS\_RECEIPT | 입고 처리(합격 수량 > 0일 때만) | 매입전표(합격 수량 × 단가) | `GOODS_RECEIPT-{grId}` |
 | PRODUCTION\_DONE | 차 생산 | 자재출고 전표 | `PRODUCTION_DONE-{vehicleId}` |
 
-- **FR-ERP-01** Relay: `@Scheduled(fixedDelay = 1000)`(실제 시간). 잠금과 전송을 분리해 세 단계로 처리한다.
+- **FR-ERP-01** Relay: `@Scheduled(fixedDelay = 1000)`(실제 시간). 잠금과 전송을 분리해 세 단계로 처리한다. 주기·배치 크기·병렬 수·잠금 시간은 설정(`partflow.erp.relay.*`)으로 바꿀 수 있고 기본값은 여기 적힌 값(1초, 20건, 10건, 30초)이다.
   1. 짧은 트랜잭션: `status IN (PENDING, RETRY) AND next_retry_at ≤ now`이거나 `status = SENDING AND locked_until < now`인 행을 20건씩 `FOR UPDATE SKIP LOCKED`로 집어 SENDING, `locked_until = now + 30초`로 바꾼다.
   2. 트랜잭션 밖에서 HTTP 전송(FR-ERP-02). 10건씩 병렬로 보낸다.
-  3. 짧은 트랜잭션: 결과 기록(FR-ERP-02·03).
+  3. 짧은 트랜잭션: 결과 기록(FR-ERP-02·03). 그 행이 아직 SENDING일 때만 기록한다(잠금 만료로 다시 집힌 행을 덮어쓰지 않게).
 
   `locked_until`이 지난 SENDING 건은 다시 대상이 되고, 그로 인한 중복 전송은 멱등키로 막는다.
-- **FR-ERP-02** 전송: `POST {erp}/erp/api/documents`, 헤더 `Idempotency-Key`, 타임아웃 2초. 2xx면 SENT + `ERP_SENT` 이벤트.
-- **FR-ERP-03** 실패(5xx, 타임아웃, 연결 실패): `retry_count + 1`, `next_retry_at = now + min(2^retry_count, 60)초`, 상태 RETRY. `retry_count ≥ 5`면 FAILED + `ERP_FAILED` 이벤트. 4xx(409 제외)는 곧바로 FAILED.
-- **FR-ERP-04** 시도마다 `interface_log`에 기록한다.
-- **FR-ERP-05** 수동 재처리 `POST /api/interfaces/outbox/{id}/retry`(FAILED → RETRY, `retry_count = 0`), 현황 `GET /api/interfaces/outbox?status=`, 요약 `GET /api/interfaces/summary`.
+- **FR-ERP-02** 전송: `POST {erp}/erp/api/documents`, 헤더 `Idempotency-Key`, 타임아웃 2초. 2xx면 SENT + `ERP_SENT` 이벤트. 본문은 `{type, payload}`다. `payload`는 유형별로 구매오더(발주 번호, 협력사·품목 코드, 수량, 단가, 금액, 필요 시각), 구매오더 취소(발주 번호), 매입전표(입고 번호, 발주 번호, 협력사·품목 코드, LOT 번호, 합격 수량, 단가, 금액 = 합격 수량 × 단가), 자재출고 전표(VIN, 사양, 계획 번호, 투입 LOT 목록)를 담는다. 타임아웃은 설정(`partflow.erp.timeout-ms`, 기본 2000)이다. 409 `DUPLICATE`도 SENT로 처리한다(이미 받은 전표다).
+- **FR-ERP-03** 실패(5xx, 타임아웃, 연결 실패): `retry_count + 1`, `next_retry_at = now + min(2^retry_count, 60)초`, 상태 RETRY. `retry_count ≥ 5`면 FAILED + `ERP_FAILED` 이벤트. 4xx(409 제외)는 곧바로 FAILED. 실패하면 `retry_count`를 먼저 올리고 그 값으로 간격을 계산한다: 1~4번째 실패 뒤 2·4·8·16초를 기다리고, 5번째 실패에서 FAILED가 된다(전송 시도는 최대 5번). 횟수와 간격의 기준값은 설정(`partflow.erp.retry.*`)이고 기본값은 5회·1초·최대 60초다.
+- **FR-ERP-04** 시도마다 `interface_log`에 기록한다. 타임아웃·연결 실패는 `http_status`를 비우고 `error`에 사유를 남긴다.
+- **FR-ERP-05** 수동 재처리 `POST /api/interfaces/outbox/{id}/retry`(FAILED → RETRY, `retry_count = 0`), 현황 `GET /api/interfaces/outbox?status=`, 요약 `GET /api/interfaces/summary`. FAILED가 아닌 행을 재처리하려 하면 409 `INVALID_STATE`, 없는 id면 404. 요약은 상태별 건수와 유형×상태별 건수를 준다.
 
 ## 5. 시뮬레이터 요구사항
 
@@ -758,6 +758,8 @@ POST /api/goods-receipts
 | GET | `/erp/api/documents/count` | 키 기준 중복 제거 건수(멱등성 검증용) |
 | PUT | `/erp/admin/faults` | `{failRate: 0.0~1.0, mode: "ERROR_500"\|"TIMEOUT", latencyMs: 0~5000, seed}`. 같은 `seed`면 같은 순서로 장애가 난다(재현용) |
 
+장애 주입의 실패 여부는 요청 순번이 아니라 전표 기준으로 정한다: `hash(seed, Idempotency-Key, 그 키의 시도 번호)`를 0~1 값으로 바꿔 `failRate`보다 작으면 실패다. 그래서 병렬로 보내도 같은 시드면 같은 전표가 같은 시도에서 실패한다. 가상 ERP는 키별 시도 횟수를 메모리에 세고, `/erp/admin/faults`로 설정을 바꾸면 횟수를 초기화한다. ERROR\_500은 실패로 정해진 요청을 저장하지 않고 500을 준다. TIMEOUT은 실패로 정해진 요청을 처리(저장 또는 중복 판정)한 뒤 `latencyMs`만큼 늦게 응답한다.
+
 가상 ERP는 `erp` 스키마의 `erp_document(id, idempotency_key UNIQUE, doc_type, payload JSON, received_at)` 하나만 쓴다. 장애 모드가 TIMEOUT이면 저장한 뒤 응답만 늦게 보내, “처리는 됐는데 응답을 못 받은” 상황을 만든다. 이 상황에서도 중복 0건이어야 한다.
 
 ## 8. 비기능 요구사항
@@ -772,7 +774,7 @@ POST /api/goods-receipts
 | 통합 | API별 성공·실패 시나리오, Flyway 마이그레이션 | Spring Boot Test, Testcontainers(MySQL 8) | 모든 FR에 최소 1개 |
 | 골든 | 3.3 시드로 STD 10대·PRM 5대 MRP | 통합 테스트 | 9.2의 기대값과 정확히 일치 |
 | 동시성 | 같은 품목 입고 100건, 같은 사양 생산 100건 동시 요청 | `ExecutorService` + `CountDownLatch` | 100건 모두 성공(기본 비관적 락), 재고 = LOT 잔량 합, 음수 재고 0건, 교착 0건 |
-| 연계 | 가상 ERP 실패율 30%·TIMEOUT 모드(장애 시드 고정)에서 Outbox 1,000건 | 통합 테스트 + Awaitility | 자동 재시도가 끝난 뒤 FAILED 건을 수동 재처리 API(FR-ERP-05)로 다시 보내 최종 SENT 100%, ERP 중복 저장 0건. FAILED가 됐던 건수를 결과에 기록 |
+| 연계 | 가상 ERP 실패율 30%에서 Outbox 1,000건. ERROR\_500 모드와 TIMEOUT 모드를 각각 돌린다(장애 시드 고정. TIMEOUT 모드의 `latencyMs`는 전송 타임아웃보다 크게). 같은 시드로 두 번 돌려 FAILED가 된 전표가 같은지도 본다. 테스트는 대기 시간(전송 타임아웃, Relay 주기, 재시도 간격)만 설정으로 줄이고 로직과 재시도 횟수는 기본값 그대로다 | 통합 테스트 + Awaitility | 자동 재시도가 끝난 뒤 FAILED 건을 수동 재처리 API(FR-ERP-05)로 다시 보내 최종 SENT 100%, ERP 중복 저장 0건. FAILED가 됐던 건수를 결과에 기록 |
 | 멱등 | 같은 `deliveryNo`로 납품·입고 각 2회 | 통합 테스트 | LOT·재고 한 번만 증가 |
 
 ### 8.2 성능 목표
@@ -825,7 +827,7 @@ POST /api/goods-receipts
 - [x] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작, 생산계획 등록·조회 API, 번호 생성기, `PurchaseOrder`의 생성과 SENT 전환(나머지 전이는 M3), `partflow.mrp.enabled`. 완료: 9.2 골든 테스트 통과.
 - [x] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), 관리자 발주 조회, 재고·LOT 조회, `inventory` 패키지, FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
 - [x] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.
-- [ ] **M5 ERP 연계**: `mock-erp` 앱, Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 완료: 8.1 연계 테스트 통과.
+- [ ] **M5 ERP 연계**: `mock-erp` 앱(compose 서비스 추가), Outbox 적재(4.7), Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 연계 테스트는 부품다있소의 테스트에서만 `mock-erp` 모듈을 참조해 같은 JVM 안에 실제 가상 ERP를 띄워서 한다(운영 코드는 HTTP로만 통신). 완료: 8.1 연계 테스트 통과.
 - [ ] **M6 이벤트·3D용 API**: STOMP 설정, 커밋 후 발행, 6.5 이벤트 전부(`KPI`만 M9), 스냅샷·공장·협력사 API. 완료: 테스트 STOMP 클라이언트가 입고 1건에 `GOODS_RECEIVED`를 정확히 1번 받음, 롤백된 요청은 이벤트 0개.
 - [ ] **M7 시뮬레이터**: 5장 전부. 완료 기준은 두 가지다.
   - 기본: 20배속으로 가상 7일을 에러 없이 완주, 그동안 라인 정지 1회 이상 발생·복구.
