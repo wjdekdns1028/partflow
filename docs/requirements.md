@@ -827,7 +827,7 @@ POST /api/goods-receipts
 - [x] **M2 시계·MRP**: `BusinessClock`, FR-CLK-01\~04(`X-Sim-Time` 필터, 시계 트리거 MRP 동기 실행), `MrpCalculator`(테스트 먼저), `mrpJob`, 자동 발주, FAILED 재시작, 생산계획 등록·조회 API, 번호 생성기, `PurchaseOrder`의 생성과 SENT 전환(나머지 전이는 M3), `partflow.mrp.enabled`. 완료: 9.2 골든 테스트 통과.
 - [x] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), 관리자 발주 조회, 재고·LOT 조회, `inventory` 패키지, FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
 - [x] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.
-- [ ] **M5 ERP 연계**: `mock-erp` 앱(compose 서비스 추가), Outbox 적재(4.7), Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 연계 테스트는 부품다있소의 테스트에서만 `mock-erp` 모듈을 참조해 같은 JVM 안에 실제 가상 ERP를 띄워서 한다(운영 코드는 HTTP로만 통신). 완료: 8.1 연계 테스트 통과.
+- [x] **M5 ERP 연계**: `mock-erp` 앱(compose 서비스 추가), Outbox 적재(4.7), Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 연계 테스트는 부품다있소의 테스트에서만 `mock-erp` 모듈을 참조해 같은 JVM 안에 실제 가상 ERP를 띄워서 한다(운영 코드는 HTTP로만 통신). 완료: 8.1 연계 테스트 통과.
 - [ ] **M6 이벤트·3D용 API**: STOMP 설정, 커밋 후 발행, 6.5 이벤트 전부(`KPI`만 M9), 스냅샷·공장·협력사 API. 완료: 테스트 STOMP 클라이언트가 입고 1건에 `GOODS_RECEIVED`를 정확히 1번 받음, 롤백된 요청은 이벤트 0개.
 - [ ] **M7 시뮬레이터**: 5장 전부. 완료 기준은 두 가지다.
   - 기본: 20배속으로 가상 7일을 에러 없이 완주, 그동안 라인 정지 1회 이상 발생·복구.
