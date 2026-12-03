@@ -29,11 +29,13 @@ public class LineAgent implements Agent {
 
     private final SimProperties.Line line;
     private final SimWorld world;
+    private final ServiceShopAgent serviceShop;
     private boolean starved;
 
-    public LineAgent(SimProperties properties, SimWorld world) {
+    public LineAgent(SimProperties properties, SimWorld world, ServiceShopAgent serviceShop) {
         this.line = properties.line();
         this.world = world;
+        this.serviceShop = serviceShop;
     }
 
     @Override
@@ -52,7 +54,7 @@ public class LineAgent implements Agent {
                 context.stats().inc(SimStats.LINE_RESUMES);
                 world.mark(at, MARK_RESUMED, result.body().vin());
             }
-            produced(context, at, result.body());
+            serviceShop.onProduced(context, at, result.body());
         } else if (result.hasError("INSUFFICIENT_STOCK")) {
             if (!starved) {
                 starved = true;
@@ -64,9 +66,5 @@ public class LineAgent implements Agent {
             context.error("차 생산", result);
         }
         context.schedule(LineSchedule.nextAt(at, minutes, line), "생산", t -> attempt(context, t));
-    }
-
-    /** 차가 한 대 나왔다. */
-    protected void produced(SimContext context, LocalDateTime at, Vehicle vehicle) {
     }
 }

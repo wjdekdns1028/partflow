@@ -572,6 +572,8 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 
 `/sim/state`의 라인 상태는 시뮬레이터가 기억하는 값이 아니라 부품다있소 `GET /api/line-status`의 응답을 그대로 전달한다(라인 상태의 기준은 부품다있소다). 제어 API와 스텝은 동시에 실행되지 않는다(수동 사건은 진행 중인 스텝이 끝난 뒤, 그때의 가상 시각으로 실행된다).
 
+수동 사건의 `supplierCode`를 생략하면 임의 협력사다(SUPPLIER\_RECALL\_NOTICE는 `lotNo`가 없으면 그 협력사의 마지막 납품 LOT). 모르는 사건·협력사, 부품다있소가 거절한 불량 통보는 부른 쪽에 400으로 알리고 `errorCount`에는 세지 않는다(사람이 넣은 값의 문제다). 초기화 전에는 409, 부품다있소가 응답하지 않으면 503이다.
+
 ### 5.6 오류 처리
 
 - 부품다있소 호출이 5xx나 연결 실패면 같은 요청을 1초 간격 3회 재시도한다. 납품·입고는 멱등키(`deliveryNo`)가 있어 재시도해도 안전하다.
