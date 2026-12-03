@@ -20,6 +20,10 @@ public class Vehicle {
     @Column(nullable = false, unique = true, length = 20)
     private String vin;
 
+    /** 전체 생산 순번(1부터). VIN의 순번과 같다. */
+    @Column(nullable = false, unique = true)
+    private int seq;
+
     @Column(name = "spec_id", nullable = false)
     private Long specId;
 
@@ -32,9 +36,10 @@ public class Vehicle {
     protected Vehicle() {
     }
 
-    public static Vehicle produced(String vin, Long specId, Long productionPlanId, LocalDateTime producedAt) {
+    public static Vehicle produced(String vin, int seq, Long specId, Long productionPlanId, LocalDateTime producedAt) {
         Vehicle vehicle = new Vehicle();
         vehicle.vin = vin;
+        vehicle.seq = seq;
         vehicle.specId = specId;
         vehicle.productionPlanId = productionPlanId;
         vehicle.producedAt = producedAt;
@@ -58,6 +63,10 @@ public class Vehicle {
 
     public String getVin() {
         return vin;
+    }
+
+    public int getSeq() {
+        return seq;
     }
 
     public Long getSpecId() {

@@ -18,6 +18,7 @@ import com.daun.partflow.master.domain.Supplier;
 import com.daun.partflow.master.infra.SpecRepository;
 import com.daun.partflow.master.infra.SupplierRepository;
 import com.daun.partflow.production.infra.LineStatusRepository;
+import com.daun.partflow.quality.application.ServiceClaimService;
 import com.daun.partflow.production.infra.LineStatusRepository.LineState;
 import com.daun.partflow.world.api.FactoryResponse;
 import com.daun.partflow.world.api.SnapshotResponse;
@@ -44,10 +45,12 @@ public class WorldQueryService {
     private final SupplierRepository supplierRepository;
     private final LineStatusRepository lineStatusRepository;
     private final BusinessClock businessClock;
+    private final ServiceClaimService serviceClaimService;
 
     public WorldQueryService(WorldMapper worldMapper, BomMapper bomMapper, SpecRepository specRepository,
             SupplierRepository supplierRepository, LineStatusRepository lineStatusRepository,
-            BusinessClock businessClock) {
+            BusinessClock businessClock, ServiceClaimService serviceClaimService) {
+        this.serviceClaimService = serviceClaimService;
         this.worldMapper = worldMapper;
         this.bomMapper = bomMapper;
         this.specRepository = specRepository;
@@ -65,7 +68,11 @@ public class WorldQueryService {
                 worldMapper.findSuppliers(),
                 worldMapper.findInTransit(),
                 worldMapper.findRecentVehicles(RECENT_VEHICLES),
-                worldMapper.findOpenIssues());
+                worldMapper.findOpenIssues(),
+                // 의심 LOT 조회(GET /api/quality/suspects)와 같은 로직을 쓴다. 기준이 둘로 갈리지 않게.
+                serviceClaimService.suspects().stream()
+                        .map(s -> new SnapshotResponse.Suspect(s.lotNo(), s.supplierCode(), s.claimCount()))
+                        .toList());
     }
 
     public FactoryResponse factory() {
