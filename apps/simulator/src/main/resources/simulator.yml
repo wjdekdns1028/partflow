@@ -1,0 +1,62 @@
+# 시뮬레이터 설정(요구사항 5장). 파일 이름이 application.yml이 아닌 이유: 완주 테스트가 부품다있소를
+# 같은 JVM에 띄우는데, 그때 두 앱의 설정 파일이 섞이지 않게 하려는 것이다.
+server:
+  port: 8081
+
+spring:
+  application:
+    name: simulator
+
+sim:
+  random-seed: 42                 # 같은 시드면 같은 흐름(FR-SIM-04)
+  speed: "0"                      # 시작 배속: 0(정지)·1·5·20·MAX. 스텝 사이 실제 간격 = 1초 ÷ 배속
+  start-time: "2026-12-01T06:00:00"
+  # stop-at: "2026-12-08T06:00:00"  # 주면 그 가상 시각까지 돌고 멈춘다(FR-SIM-06)
+  reset-on-start: true            # 켜질 때 부품다있소와 함께 초기화한다(FR-SIM-05). 로컬 DB의 업무 데이터가 지워진다
+  loop-enabled: true              # false면 스텝을 자동으로 돌리지 않는다(테스트가 직접 스텝을 실행할 때)
+  allowed-origins: ${SIM_ALLOWED_ORIGINS:http://localhost:5173}   # 3D 월드. 제어 API의 CORS를 여기에만 연다
+  partflow:
+    base-url: ${SIM_PARTFLOW_BASE_URL:http://localhost:8080}
+    timeout-ms: 30000             # 정각의 시계 호출은 MRP가 끝난 뒤에 응답한다
+  retry:                          # 5xx·연결 실패 때(5.6)
+    max-retries: 3
+    interval-ms: 1000
+  dealer:                         # FR-SIM-10
+    std-spec: DA1-STD
+    std-min: 9
+    std-max: 12
+    prm-spec: DA1-PRM
+    prm-min: 3
+    prm-max: 5
+  line:                           # FR-SIM-13
+    start-hour: 6
+    end-hour: 22
+    takt-minutes: 60
+    retry-minutes: 15
+  claim:                          # FR-SIM-14
+    min-hours: 72
+    max-hours: 720
+    base-rate: 0.002
+    defect-rate: 0.15
+  quality:                        # FR-SIM-15
+    register-delay-hours: 24
+  events:                         # 5.4, 매일 roll-hour시에 굴린다
+    roll-hour: 12
+    halt-rate: 0.05
+    halt-hours: 24
+    logistics-delay-rate: 0.05
+    logistics-delay-hours: 6
+    hidden-defect-rate: 0.03
+  suppliers:                      # 5.2
+    SUP-01: { name: 대한시트,   prep-hours: 6, delay-rate: 0.10, delay-min-hours: 6, delay-max-hours: 12, reject-rate: 0.01,  transit-hours: 4 }
+    SUP-02: { name: 한빛트림,   prep-hours: 5, delay-rate: 0.10, delay-min-hours: 6, delay-max-hours: 12, reject-rate: 0.01,  transit-hours: 3 }
+    SUP-03: { name: 성진프레스, prep-hours: 8, delay-rate: 0.15, delay-min-hours: 6, delay-max-hours: 12, reject-rate: 0.02,  transit-hours: 5 }
+    SUP-04: { name: 동아전장,   prep-hours: 9, delay-rate: 0.40, delay-min-hours: 8, delay-max-hours: 16, reject-rate: 0.03,  transit-hours: 5 }
+    SUP-05: { name: 세진타이어, prep-hours: 4, delay-rate: 0.10, delay-min-hours: 6, delay-max-hours: 12, reject-rate: 0.005, transit-hours: 4 }
+    SUP-06: { name: 우진볼트,   prep-hours: 2, delay-rate: 0.05, delay-min-hours: 4, delay-max-hours: 8,  reject-rate: 0.005, transit-hours: 2 }
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
