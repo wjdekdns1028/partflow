@@ -10,7 +10,7 @@ FROM eclipse-temurin:21-jre
 # root가 아닌 계정으로 실행한다.
 RUN useradd --system --no-create-home --uid 10001 app
 WORKDIR /app
-COPY --from=build /workspace/apps/partflow-api/build/libs/*.jar app.jar
+COPY --from=build /workspace/apps/partflow-api/build/libs/partflow-api.jar app.jar
 USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

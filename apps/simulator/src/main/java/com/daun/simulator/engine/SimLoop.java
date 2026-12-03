@@ -52,17 +52,36 @@ public class SimLoop {
                     Thread.sleep(IDLE_MILLIS);
                     continue;
                 }
-                long started = System.nanoTime();
-                engine.step();
-                long rest = speed.stepDelayMillis() - (System.nanoTime() - started) / 1_000_000;
-                if (rest > 0) {
-                    Thread.sleep(rest);
-                }
+                paced(speed);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
             log.error("스텝 루프가 예상하지 못한 오류로 끝났습니다", e);
+        }
+    }
+
+    /** 스텝 하나를 실행하고, 배속의 간격에서 남은 시간만큼 쉰다. */
+    private void paced(Speed speed) throws InterruptedException {
+        long started = System.nanoTime();
+        engine.step();
+        long rest = speed.stepDelayMillis() - (System.nanoTime() - started) / 1_000_000;
+        if (rest > 0) {
+            Thread.sleep(rest);
+        }
+    }
+
+    /**
+     * 부른 스레드에서 정지할 때까지(stop-at 도달이나 장애) 스텝을 반복한다. 헤드리스 실행과 테스트용이다.
+     * 자동 루프(sim.loop-enabled)가 꺼져 있을 때만 쓴다.
+     */
+    public void runUntilPaused() {
+        try {
+            for (Speed speed = engine.speed(); !speed.paused(); speed = engine.speed()) {
+                paced(speed);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

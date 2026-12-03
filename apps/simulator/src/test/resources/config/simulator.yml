@@ -1,0 +1,15 @@
+# 테스트 공통 설정. main의 simulator.yml 위에 덧씌워진다(classpath:/config/ 가 더 높은 우선순위다).
+# 테스트 클래스패스에는 부품다있소의 라이브러리(JPA, Flyway, Batch, MyBatis, springdoc)도 있다(완주 테스트가
+# 부품다있소를 같은 JVM에 띄우기 때문이다). 시뮬레이터는 DB를 쓰지 않으므로 자동 설정에서 뺀다.
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+sim:
+  retry:
+    interval-ms: 200

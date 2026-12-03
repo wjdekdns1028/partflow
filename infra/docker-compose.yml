@@ -1,5 +1,5 @@
 # 경로는 저장소 루트 기준이다(루트 compose.yaml이 project_directory를 루트로 지정).
-# 마일스톤마다 서비스를 추가한다: simulator(M7), world-3d(M8), prometheus·grafana(M9).
+# 마일스톤마다 서비스를 추가한다: world-3d(M8), prometheus·grafana(M9).
 services:
   mysql:
     image: mysql:8.0
@@ -35,6 +35,28 @@ services:
       - "127.0.0.1:8080:8080"
     depends_on:
       mysql:
+        condition: service_healthy
+    healthcheck:
+      # 8080 포트는 마이그레이션까지 끝난 뒤에 열린다. 이미지에 curl이 없어도 되도록 bash의 /dev/tcp로 확인한다.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  # 시뮬레이터: 다운자동차 주변 세계(딜러, 협력사, 물류, 생산 라인, 정비소). 부품다있소 API만 부르고 DB는 쓰지 않는다.
+  # 켜질 때 부품다있소를 시드 상태로 초기화하고(업무 데이터가 지워진다) 정지 상태로 기다린다.
+  # 움직이려면: curl -X PUT localhost:8081/sim/speed -H 'Content-Type: application/json' -d '{"speed": 5}'
+  simulator:
+    build:
+      context: .
+      dockerfile: apps/simulator/Dockerfile
+    environment:
+      SIM_PARTFLOW_BASE_URL: http://partflow-api:8080
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      partflow-api:
         condition: service_healthy
 
   # 가상 ERP: 본사 ERP를 흉내 낸다. 부품다있소와는 HTTP로만 통신하고, 같은 MySQL의 erp 스키마를 따로 쓴다.
