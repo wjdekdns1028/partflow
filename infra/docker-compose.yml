@@ -1,5 +1,5 @@
 # 경로는 저장소 루트 기준이다(루트 compose.yaml이 project_directory를 루트로 지정).
-# 마일스톤마다 서비스를 추가한다: world-3d(M8), prometheus·grafana(M9).
+# 마일스톤마다 서비스를 추가한다: prometheus·grafana(M9).
 services:
   mysql:
     image: mysql:8.0
@@ -58,6 +58,15 @@ services:
     depends_on:
       partflow-api:
         condition: service_healthy
+
+  # 3D 월드: 빌드한 정적 파일을 nginx로 내보낸다. 브라우저가 부품다있소(8080)와 시뮬레이터(8081)에 직접 붙는다.
+  # 주소는 http://localhost:5173 이어야 한다(부품다있소와 시뮬레이터가 이 출처만 허용한다).
+  world-3d:
+    build:
+      context: .
+      dockerfile: frontend/world-3d/Dockerfile
+    ports:
+      - "127.0.0.1:5173:8080"
 
   # 가상 ERP: 본사 ERP를 흉내 낸다. 부품다있소와는 HTTP로만 통신하고, 같은 MySQL의 erp 스키마를 따로 쓴다.
   mock-erp:

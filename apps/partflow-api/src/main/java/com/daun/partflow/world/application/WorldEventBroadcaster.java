@@ -99,6 +99,7 @@ public class WorldEventBroadcaster {
     public void on(CarProduced event) {
         broadcast("CAR_PRODUCED", payload(
                 "vin", event.vin(),
+                "seq", event.seq(),
                 "specCode", event.specCode(),
                 "planNo", event.planNo(),
                 "producedAt", event.producedAt(),

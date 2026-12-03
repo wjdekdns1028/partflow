@@ -10,3 +10,7 @@ reports/
 # 환경별 설정 파일(접속 정보·비밀값). 필요한 키는 README 참고.
 **/application-local.yml
 **/application-prod.yml
+
+# 프런트엔드
+node_modules/
+dist/

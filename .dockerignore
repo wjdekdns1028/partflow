@@ -6,3 +6,5 @@
 docs
 **/application-local.yml
 **/application-prod.yml
+**/node_modules
+**/dist

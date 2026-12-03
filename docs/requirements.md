@@ -101,7 +101,7 @@ partflow/
 ├─ docs/
 │  ├─ requirements.md      # 이 문서
 │  ├─ decisions-01.md      # 결정 기록(이 문서에 반영 완료)
-│  └─ prototype/world-3d-prototype.html   # 3D 프로토타입(M8에서 옮긴다)
+│  └─ prototype/world-3d-prototype.html   # 3D 프로토타입(M8에서 frontend/world-3d로 옮겼다)
 └─ CLAUDE.md
 ```
 
@@ -347,6 +347,9 @@ ALTER TABLE mrp_run ADD COLUMN last_error VARCHAR(500) NULL;
 
 -- V5 (M3): 입고 직후 재고. 멱등 재요청에 같은 본문을 돌려주고 GOODS_RECEIVED 이벤트에 싣는다
 ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
+
+-- V6 (M8): 전체 생산 순번(VIN의 순번과 같은 값). 3D 월드가 주차칸과 차 색을 이 값으로 정한다
+ALTER TABLE vehicle ADD COLUMN seq INT NOT NULL;   -- UNIQUE. 기존 행은 VIN의 순번으로 채운다
 ```
 
 ### 3.2 설계 원칙
@@ -593,7 +596,9 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - 시작 시 `GET /api/world/snapshot`으로 초기 상태를 받고, `ws://localhost:8080/ws`에 연결해 `/topic/world`를 구독한다.
 - 연결이 끊기면 5초마다 재연결하고, 다시 연결되면 스냅샷을 다시 받는다. 화면 상단에 연결 상태를 표시한다.
 - 부품다있소는 `partflow.world.allowed-origins`(기본 `http://localhost:5173`)에 적힌 출처에만 `/ws` 연결과 `GET /api/world/**`, `GET /api/recalls`의 CORS를 허용한다. 쓰기 API는 열지 않는다.
-- 클라이언트 가상 시각 = 마지막 `CLOCK`의 `simTime` + (경과 실제 초 × 배속)시간. 다음 `CLOCK`이 오면 그 값으로 맞춘다.
+- 클라이언트 가상 시각 = 마지막 `CLOCK`의 `simTime` + (경과 실제 초 × 배속)시간. 다음 `CLOCK`이 오면 그 값으로 맞춘다. 더하는 값은 1시간을 넘지 않는다(스텝이 밀려 다음 `CLOCK`이 늦어도 화면 시계가 서버를 앞질렀다가 되돌아오지 않게). 배속 0이면 더하지 않으므로 화면 시계가 멈춘다.
+- 글꼴(Noto Sans KR)은 `@fontsource` 패키지로 함께 빌드한다(외부 요청 없음). 부품다있소·시뮬레이터 주소는 기본값 `http://localhost:8080`·`http://localhost:8081`이고 빌드 인자 `VITE_PARTFLOW_URL`·`VITE_SIM_URL`로 바꾼다.
+- 이벤트는 스냅샷을 받기 전부터 구독해 모아 두었다가, 스냅샷을 적용한 뒤에 순서대로 적용한다(그사이의 이벤트를 놓치지 않게).
 
 ### 6.2 장면 구성
 
@@ -609,6 +614,7 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 
 - 모델링 파일은 쓰지 않는다. 모두 `BoxGeometry`, `CylinderGeometry`, `RingGeometry`로 만든다.
 - 메시는 300개 이하. 주차칸 21칸이 차면 가장 오래된 차를 장면에서 뺀다.
+- 주차칸과 차 색은 서버가 준 생산 순번 `seq`로만 정한다: 칸 = `seq % 21`, 색 = `seq % 6`. 새 차는 같은 칸에 있던 차(21대 전)를 밀어낸다. 새로고침해도 같은 차가 같은 칸에 같은 색으로 보인다.
 - 이름표는 캔버스 텍스처 Sprite(Noto Sans KR).
 
 ### 6.3 화면 조작
@@ -616,8 +622,10 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - 드래그 회전, 휠·핀치 확대(거리 18–120), 카메라가 땅 아래로 못 가게 기울기 제한.
 - 건물 클릭 → 오른쪽 패널: 공장 `GET /api/world/factory`(품목별 재고 · 차 몇 대분인지 · 열린 발주 · 라인 상태), 협력사 `GET /api/world/suppliers/{code}`(납품 횟수 · 지연 횟수 · 최근 LOT 4개 · 통보), 출고장 `GET /api/recalls`.
 - 상단 바: 가상 시각, 배속 버튼(0·1·5·20), 생산 누계, 라인 상태.
-- 협력사 패널 버튼: “불량 통보”(SUPPLIER\_RECALL\_NOTICE), “24시간 공급 중단”(SUPPLIER\_HALT) → 시뮬레이터 `POST /sim/events`.
-- 오른쪽 아래 이벤트 로그: 최근 20개, `가상시각 TYPE {payload 요약}`.
+- 협력사 패널 버튼: “불량 통보”(SUPPLIER\_RECALL\_NOTICE), “24시간 공급 중단”(SUPPLIER\_HALT) → 시뮬레이터 `POST /sim/events`. 불량 통보는 패널에 보이는 최근 LOT 중 가장 최근 것을 `lotNo`로 명시해 보낸다(화면에 보이는 LOT과 통보되는 LOT이 같아야 한다). LOT이 없으면 버튼을 끈다.
+- 오른쪽 아래 이벤트 로그: 최근 20개, `가상시각 TYPE {payload 요약}`. `CLOCK`은 매 가상 시간마다 오므로 로그에 넣지 않는다.
+- 패널이 열려 있는 동안 `CLOCK`이 아닌 이벤트가 오면 그 패널의 조회 API를 다시 부른다(1초에 한 번 이하). 3D 월드는 패널 값을 직접 고쳐 계산하지 않는다.
+- 시뮬레이터에 부탁한 일(배속, 사건)이 실패하면 상단 바에 이유를 5초 동안 보여준다.
 
 패널 API의 값은 이렇게 정한다(응답 예시는 6.7).
 
@@ -654,10 +662,10 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 | TRUCK\_DEPARTED | `deliveryNo, supplierCode, itemCode, qty, shippedAt, eta, late`(`late` = `eta > need_by`) | 트럭 생성, `(지금 − shippedAt)/(eta − shippedAt)` 비율로 도크까지 이동 |
 | DELIVERY\_DELAYED | `deliveryNo, eta, late` | 해당 트럭의 eta 갱신, 지연이면 주황 표시 |
 | GOODS\_RECEIVED | `grNo, deliveryNo, lotNo, itemCode, passQty, failQty, onHandQty` | 트럭 하역 0.6시간 후 복귀·삭제, 공장 패널 갱신 |
-| CAR\_PRODUCED | `vin, specCode, planNo, producedAt, recall` | 출구에서 차 생성, 1.5시간 동안 주차칸으로 이동 |
+| CAR\_PRODUCED | `vin, seq, specCode, planNo, producedAt, recall`(`seq` = 전체 생산 순번, 1부터) | 출구에서 차 생성, 1.5시간 동안 주차칸(`seq % 21`)으로 이동. 생산 누계는 받은 `seq` 중 가장 큰 값 |
 | LINE\_STOPPED | `reason, missing[{itemCode, required, available}]` | 공장 빨간색, 상단 바 “라인 정지” |
 | LINE\_RESUMED | `-` | 공장 원래 색 |
-| QUALITY\_ISSUE | `issueNo, lotNo, supplierCode, source, affectedCount, affectedVins[]` | 협력사 깜박임, 해당 VIN 차에 빨간 원 |
+| QUALITY\_ISSUE | `issueNo, lotNo, supplierCode, source, affectedCount, affectedVins[]` | 협력사 깜박임, 해당 VIN 차에 빨간 원. 그 LOT의 의심 표시는 지운다(이슈 이력이 생기면 의심 LOT이 아니다) |
 | QUALITY\_ISSUE\_CLOSED | `issueNo, lotNo, disposition, affectedVins[]` | RELEASE면 해당 VIN 차의 빨간 원 제거, SCRAP이면 유지 |
 | QUALITY\_SUSPECT | `lotNo, supplierCode, claimCount` | 협력사 위 느낌표 아이콘, 로그 강조 |
 | SUPPLIER\_NOTICE | `supplierCode, type, fromAt, toAt` | HALT 회색, RESUME 원래 색, DELAY 로그 |
@@ -674,12 +682,17 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
   "producedTotal": 37,
   "suppliers": [ { "code": "SUP-04", "name": "동아전장", "status": "ACTIVE" } ],
   "inTransit": [ { "deliveryNo": "DLV-SUP-04-0012", "supplierCode": "SUP-04", "shippedAt": "2026-12-02T09:00:00", "eta": "2026-12-02T14:00:00", "late": true } ],
-  "recentVehicles": [ { "vin": "KDA1S000037", "specCode": "DA1-STD", "producedAt": "2026-12-02T09:00:00", "recall": false } ],
-  "openIssues": [ { "issueNo": "QI-261202-001", "lotNo": "MTR-261201-002", "supplierCode": "SUP-04" } ]
+  "recentVehicles": [ { "vin": "KDA1S000037", "seq": 37, "specCode": "DA1-STD", "producedAt": "2026-12-02T09:00:00", "recall": false } ],
+  "openIssues": [ { "issueNo": "QI-261202-001", "lotNo": "MTR-261201-002", "supplierCode": "SUP-04" } ],
+  "suspects": [ { "lotNo": "TIR-261204-001", "supplierCode": "SUP-05", "claimCount": 3 } ]
 }
 ```
 
 `recentVehicles`는 최근 21대다.
+`seq`는 전체 생산 순번이다(1부터, VIN의 순번과 같고 `CAR_PRODUCED`의 `seq`와 같은 값). `suspects`는 의심 LOT 조회(`GET /api/quality/suspects`, FR-QA-04)와 같은 로직의 결과다. 3D는 의심 LOT이 하나라도 있는 협력사 위에 느낌표를 띄운다.
+
+스냅샷으로 복원되지 않는 것: 이벤트 로그와 협력사의 6초 깜박임(순간 표시다), 입고 뒤 하역·복귀 중인 트럭(`inTransit`은 IN\_TRANSIT인 납품만 담는다). 의심 표시는 168시간 창을 벗어나면 서버 목록에서 빠지므로, 새로고침하면 그때의 목록으로 맞춰진다.
+
 `recentVehicles`는 생산 시각이 늦은 순이다. `inTransit`은 상태가 IN\_TRANSIT인 납품, `openIssues`는 OPEN인 품질 이슈, `suppliers`는 전체 협력사(코드 순)다. `recall`은 `/api/recalls`와 같은 기준(FR-TRC-03)이다.
 
 ### 6.7 패널 API
@@ -887,7 +900,7 @@ POST /api/goods-receipts
   - 7일 완주: 시드를 고정하고 20배속으로 가상 7일을 완주, `errorCount` 0건. 라인 정지 횟수는 결과에 기록만 한다(난수에 달려 있어 기준으로 삼지 않는다).
   - 정지·복구: 공급 중단을 수동 주입해 `LINE_STOPPED`가 나고, 입고 뒤 `LINE_RESUMED`가 나는 것을 확인.
   - 품질 시나리오(MAX 속도 14일. MAX 속도는 M7에서 만든다): 1일차에 HIDDEN\_DEFECT를 수동 주입하고 `sim.claim.*`으로 고장 확률·발생 시점을 올려, 숨은 불량 → 클레임 → `QUALITY_SUSPECT` → 품질 이슈 등록(FR-SIM-15) → 리콜 목록까지 이어지는 것 확인.
-- [ ] **M8 3D 월드**: 프로토타입(`docs/prototype/world-3d-prototype.html`)을 Vite + TypeScript로 옮기고 가짜 백엔드를 지운 뒤 6장 이벤트에 연결. 완료: 새로고침해도 스냅샷으로 같은 장면 복원, 업무 로직 코드 0줄.
+- [x] **M8 3D 월드**: 프로토타입(`docs/prototype/world-3d-prototype.html`)을 Vite + TypeScript로 옮기고 가짜 백엔드를 지운 뒤 6장 이벤트에 연결. 완료: 새로고침해도 스냅샷으로 같은 장면 복원, 업무 로직 코드 0줄.
 - [ ] **M9 효과 측정(10장)·성능·문서**: BASELINE 모드, `KPI` 이벤트와 `/api/sim/kpi`, 기간 추적 API(FR-KPI-02), 시계열 리포트와 비교 API, `tools/datagen`, `perf/` k6 스크립트, Grafana 대시보드, README(아키텍처 그림, 실행 방법, 8.2 측정 결과, 개선 전후 비교, 시연 영상 링크).
 
 ### 9.2 MRP 골든 테스트

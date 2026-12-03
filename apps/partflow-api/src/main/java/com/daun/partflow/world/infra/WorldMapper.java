@@ -21,8 +21,8 @@ public interface WorldMapper {
             boolean late) {
     }
 
-    /** recall은 /api/recalls와 같은 기준(FR-TRC-03)이다. */
-    record VehicleRow(String vin, String specCode, LocalDateTime producedAt, boolean recall) {
+    /** seq는 전체 생산 순번이다. recall은 /api/recalls와 같은 기준(FR-TRC-03)이다. */
+    record VehicleRow(String vin, int seq, String specCode, LocalDateTime producedAt, boolean recall) {
     }
 
     record OpenIssueRow(String issueNo, String lotNo, String supplierCode) {

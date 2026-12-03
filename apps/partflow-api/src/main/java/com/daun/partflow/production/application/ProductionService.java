@@ -132,8 +132,9 @@ public class ProductionService {
         Spec spec = requirement.spec();
 
         // 6) 차량 기록. VIN 순번은 사양 구분 없이 하나로 이어진다.
-        String vin = Vehicle.vinOf(spec.getSpecCode(), numberSequence.nextValue("VIN"));
-        Vehicle vehicle = vehicleRepository.save(Vehicle.produced(vin, spec.getId(), plan.getId(), now));
+        int seq = numberSequence.nextValue("VIN");
+        String vin = Vehicle.vinOf(spec.getSpecCode(), seq);
+        Vehicle vehicle = vehicleRepository.save(Vehicle.produced(vin, seq, spec.getId(), plan.getId(), now));
 
         // 7) 품목마다(item_id 오름차순) LOT을 선입선출로 차감하고, LOT별로 lot_consumption을 남긴다.
         List<UsedLot> usedLots = new ArrayList<>();
@@ -150,7 +151,7 @@ public class ProductionService {
         // 8) 계획 진척, 라인 재개(정지 상태였을 때만), 이벤트
         plan.produceOne();
         lineService.resumeIfStopped();
-        events.publishEvent(new CarProduced(vehicle.getId(), vin, spec.getSpecCode(), plan.getPlanNo(), now, false));
+        events.publishEvent(new CarProduced(vehicle.getId(), vin, seq, spec.getSpecCode(), plan.getPlanNo(), now, false));
         return new VehicleResponse(vin, spec.getSpecCode(), plan.getPlanNo(), now, usedLots);
     }
 
