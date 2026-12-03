@@ -101,7 +101,7 @@ partflow/
 ├─ docs/
 │  ├─ requirements.md      # 이 문서
 │  ├─ decisions-01.md      # 결정 기록(이 문서에 반영 완료)
-│  └─ prototype/world-3d-prototype.html   # 3D 프로토타입(M8에서 옮긴다)
+│  └─ prototype/world-3d-prototype.html   # 3D 프로토타입(M8에서 frontend/world-3d로 옮겼다)
 └─ CLAUDE.md
 ```
 
@@ -900,7 +900,7 @@ POST /api/goods-receipts
   - 7일 완주: 시드를 고정하고 20배속으로 가상 7일을 완주, `errorCount` 0건. 라인 정지 횟수는 결과에 기록만 한다(난수에 달려 있어 기준으로 삼지 않는다).
   - 정지·복구: 공급 중단을 수동 주입해 `LINE_STOPPED`가 나고, 입고 뒤 `LINE_RESUMED`가 나는 것을 확인.
   - 품질 시나리오(MAX 속도 14일. MAX 속도는 M7에서 만든다): 1일차에 HIDDEN\_DEFECT를 수동 주입하고 `sim.claim.*`으로 고장 확률·발생 시점을 올려, 숨은 불량 → 클레임 → `QUALITY_SUSPECT` → 품질 이슈 등록(FR-SIM-15) → 리콜 목록까지 이어지는 것 확인.
-- [ ] **M8 3D 월드**: 프로토타입(`docs/prototype/world-3d-prototype.html`)을 Vite + TypeScript로 옮기고 가짜 백엔드를 지운 뒤 6장 이벤트에 연결. 완료: 새로고침해도 스냅샷으로 같은 장면 복원, 업무 로직 코드 0줄.
+- [x] **M8 3D 월드**: 프로토타입(`docs/prototype/world-3d-prototype.html`)을 Vite + TypeScript로 옮기고 가짜 백엔드를 지운 뒤 6장 이벤트에 연결. 완료: 새로고침해도 스냅샷으로 같은 장면 복원, 업무 로직 코드 0줄.
 - [ ] **M9 효과 측정(10장)·성능·문서**: BASELINE 모드, `KPI` 이벤트와 `/api/sim/kpi`, 기간 추적 API(FR-KPI-02), 시계열 리포트와 비교 API, `tools/datagen`, `perf/` k6 스크립트, Grafana 대시보드, README(아키텍처 그림, 실행 방법, 8.2 측정 결과, 개선 전후 비교, 시연 영상 링크).
 
 ### 9.2 MRP 골든 테스트
