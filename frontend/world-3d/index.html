@@ -9,11 +9,21 @@
     <header class="top">
       <h1>부품다있소 3D 월드</h1>
       <p>부품다있소가 보내는 이벤트와 스냅샷만 보고 그린다.</p>
-      <span id="conn" class="conn">연결 중…</span>
+      <span id="conn" class="conn" data-status="connecting">연결 중…</span>
     </header>
     <main>
-      <div id="view"></div>
-      <aside></aside>
+      <div id="view">
+        <div class="ov" id="topbar"></div>
+        <div class="hint">드래그 회전 · 휠/핀치 확대 · 건물을 누르면 정보</div>
+      </div>
+      <aside>
+        <div class="card" id="info"></div>
+        <div class="card">
+          <h2>이벤트 로그</h2>
+          <p class="sub">부품다있소가 방송한 최근 20개</p>
+          <ul class="log" id="log"></ul>
+        </div>
+      </aside>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
