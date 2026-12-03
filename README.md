@@ -12,7 +12,24 @@ cp .env.example .env   # 비밀번호를 바꾼다 (local 프로필로 뜬다)
 docker compose up --build
 curl http://localhost:8080/actuator/health   # 부품다있소 API
 curl http://localhost:8082/actuator/health   # 가상 ERP
+curl http://localhost:8081/sim/state         # 시뮬레이터
 ```
+
+### 시뮬레이터
+
+시뮬레이터(8081)는 딜러, 협력사, 물류, 생산 라인, 정비소, 품질 담당자를 흉내 내며 부품다있소 API를 부른다. 부품다있소 DB에는 접근하지 않는다.
+
+- 켜질 때 부품다있소를 시드 상태로 초기화하고(**업무 데이터가 지워진다**, `sim.reset-on-start`) 정지 상태(배속 0)로 기다린다.
+- 가상 시각은 2026-12-01 06:00에서 시작하고 한 스텝이 가상 1시간이다. 배속 1이면 실제 1초에 한 스텝이다.
+
+```bash
+curl -X PUT localhost:8081/sim/speed -H 'Content-Type: application/json' -d '{"speed": 5}'   # 0(정지)·1·5·20
+curl localhost:8081/sim/state                                                                 # 가상 시각, 생산 대수, 라인 정지 횟수, errorCount
+curl -X POST localhost:8081/sim/events -H 'Content-Type: application/json' -d '{"type": "SUPPLIER_HALT", "supplierCode": "SUP-04"}'
+curl -X POST localhost:8081/sim/reset                                                         # 처음부터 다시
+```
+
+수동 사건은 `SUPPLIER_HALT`, `LOGISTICS_DELAY`, `HIDDEN_DEFECT`, `SUPPLIER_RECALL_NOTICE`다. 설정(`sim.*`)의 기본값은 `apps/simulator/src/main/resources/simulator.yml`에 있고, 실행 인자나 환경 변수로 바꾼다(예: `--sim.random-seed=7`, `--sim.speed=MAX --sim.stop-at=2026-12-15T06:00:00`).
 
 ### IDE에서 직접 실행할 때
 
@@ -34,11 +51,14 @@ spring:
 ./gradlew build        # Docker 필요(Testcontainers)
 ```
 
+완주 테스트(`apps/simulator`의 `e2e` 패키지)는 실제 부품다있소와 MySQL에 시뮬레이터를 붙여 가상 7일·14일을 돌린다. 결과는 `apps/simulator/build/reports/sim/`에 남는다.
+
 ## 알려진 한계
 
 - **ERP 전송 순서**: 같은 발주의 구매오더와 취소 전표가 재시도 때문에 순서가 바뀌어 ERP에 도착할 수 있다. 가상 ERP는 전표를 따로 저장만 하므로 문제가 없지만, 실제 ERP라면 같은 발주의 전표는 순서를 보장해야 한다.
 - **Relay는 단일 인스턴스 전제**: 행을 `SKIP LOCKED`로 집으므로 여러 인스턴스가 같은 행을 동시에 보내지는 않지만, 잠금 시간(30초)이 지나면 다시 집힐 수 있다. 이 경우의 중복 전송은 멱등키로 막는다.
 - **실시간 방송은 저장하지 않는다**: 이벤트는 커밋 직후 메모리 브로커로 한 번 보내고 끝이다. 방송에 실패하거나 3D 월드가 끊겨 있던 동안의 이벤트는 다시 보내지 않고, 3D가 재연결할 때 스냅샷(`GET /api/world/snapshot`)으로 현재 상태를 다시 받는다. 서버를 여러 대 띄우면 외부 브로커가 필요하다.
+- **시뮬레이터 재시도와 중복**: 생산계획 등록과 차 생산에는 멱등키가 없다. 부품다있소가 처리했는데 응답만 받지 못한 경우 시뮬레이터가 재시도하면 계획이나 차가 한 번 더 만들어질 수 있다. 납품·입고는 납품 번호가 멱등키라 안전하다.
 - **의심 LOT 이벤트**: 같은 LOT의 클레임이 동시에 들어오면 `QUALITY_SUSPECT` 방송이 빠질 수 있다. 의심 LOT 조회(`GET /api/quality/suspects`)에는 나온다.
 
 ## 진행 상황
