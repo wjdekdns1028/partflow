@@ -30,3 +30,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -f apps/partflow-api/Dockerfile -t partflow-api:${{ github.sha }} .
       - run: docker build -f apps/mock-erp/Dockerfile -t mock-erp:${{ github.sha }} .
+      - run: docker build -f apps/simulator/Dockerfile -t simulator:${{ github.sha }} .

@@ -401,6 +401,8 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - 초기재고가 있는 품목마다 LOT을 1개 만든다: `{short_code}-INIT-001`, 기본 협력사, `goods_receipt_id` NULL, `received_at = 2026-12-01T00:00`, 상태 AVAILABLE. `inventory_tx`는 ADJUST(`ref_type = 'INIT'`)로 한 줄 남긴다.
 - Flyway 위치는 `db/migration`(`V1__schema.sql`, `V2__seed.sql`)과 `db/local`(`R__seed_local.sql`)로 나눈다. Flyway는 폴더가 달라도 버전 번호를 함께 쓰므로, 로컬 시드는 버전 없는 반복 마이그레이션으로 두고 여러 번 실행돼도 결과가 같게 쓴다. `local` 프로필만 `db/local`을 읽고, 테스트는 `db/local`을 쓰지 않는다.
 - `R__seed_local.sql`은 시뮬레이터용으로 초기재고를 차 48대분으로 키운다. 새 LOT을 만들지 않고 INIT LOT의 수량을 키운다(`inventory`, `inventory_tx`도 같이 맞춘다).
+  - 48대분 = 품목마다 `대당 소요량 × 48`: P-FRM 96, P-FAB 96, P-LEA 96, P-PNL 192, P-MTR 192, P-TIR 192, P-BLT 2,880. 직물과 가죽은 사양에 따라 하나만 쓰지만 둘 다 48대분을 둔다.
+- `POST /api/admin/reset`(local 프로필만): 업무 데이터(계획, MRP, 발주, 납품, 입고, 재고 이력, 생산, 품질, 통보, 연계)를 지우고, 재고·LOT·라인·협력사 상태·업무 시계·채번을 시드 상태로 되돌린다. 마스터(품목, BOM, 협력사, 사양)는 건드리지 않는다. INIT LOT은 현재 시드의 수량(local이면 48대분)으로 돌아간다. 응답은 204.
 
 ## 4. 부품다있소 기능 요구사항
 
@@ -518,6 +520,9 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - **FR-SIM-02** 가상 정각마다 부품다있소 `POST /api/sim/clock`. 응답의 MRP 상태가 FAILED면 로그만 남기고 계속 진행한다. 배속이 바뀌면 즉시 한 번 더 보낸다. 부품다있소로 가는 모든 호출에 `X-Sim-Time` 헤더(그 작업의 가상 시각)를 붙인다(FR-CLK-04).
 - **FR-SIM-03** 내부 일정은 가상 시각 기준 우선순위 큐(`PriorityQueue<ScheduledTask>`)로 관리한다. 스텝마다 그 시간대의 작업을 가상 시각 순서대로 실행한다.
 - **FR-SIM-04** 같은 마스터 시드(`sim.random-seed`)면 같은 흐름이 나와야 한다. 난수는 에이전트마다 따로 두고, 마스터 시드와 에이전트 이름에서 파생한다. 한 에이전트의 호출 횟수가 달라져도 다른 에이전트의 난수열은 바뀌지 않는다.
+- **FR-SIM-05** 시작: 상태가 메모리에만 있으므로, 켜질 때 `sim.reset-on-start`(기본 true)면 초기화(5.5의 `/sim/reset`과 같은 동작)를 해 부품다있소와 시각을 맞춘다. 시작 배속은 `sim.speed`(기본 0, 정지)이고 `PUT /sim/speed`로 움직인다. 초기화에 실패하면(부품다있소가 아직 안 떴을 때 등) 정지 상태로 남고, `/sim/reset`을 다시 부르면 된다.
+- **FR-SIM-06** `sim.stop-at`(가상 시각, 선택)을 주면 그 시각의 스텝까지 실행한 뒤 배속을 0으로 바꾼다. 테스트와 M9의 헤드리스 실행이 "가상 N일"을 정확히 끊는 데 쓴다. `sim.loop-enabled=false`면 스텝을 자동으로 돌리지 않는다(테스트가 스텝을 직접 실행할 때).
+- **가상 시각의 단위**: 스텝은 1시간이지만 작업의 가상 시각은 분 단위다(라인의 15분 뒤 재시도 등). `10:15`의 작업은 `11:00` 스텝에서 실행되고, `X-Sim-Time`은 `10:15`다.
 
 ### 5.2 협력사 성격
 
@@ -534,10 +539,11 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 
 ### 5.3 에이전트
 
-- **FR-SIM-10 딜러**: 매일 00:00에 다음 날 주문을 만든다. STD 9–12대, PRM 3–5대(균등 분포). 사양마다 `POST /api/production-plans` `{specCode, qty, dueAt = 다다음 날 22:00}`.
+- **FR-SIM-10 딜러**: 매일 00:00에 다음 날 주문을 만든다. STD 9–12대, PRM 3–5대(균등 분포). 사양마다 `POST /api/production-plans` `{specCode, qty, dueAt = 다다음 날 22:00}`. 시뮬레이터가 시작할 때(초기화 직후)에도 첫 주문을 한 번 넣는다: 수량 규칙은 같고 `dueAt`은 다음 날 22:00이다(첫날부터 라인이 돌 계획이 있어야 한다).
 - **FR-SIM-11 협력사**: 매 정각 SENT 발주를 조회해 ACK. 출하 시각 = ACK + 준비 시간(+ 지연 확률에 걸리면 지연 시간). 공급 중단 중이면 중단이 끝날 때까지 미룬다. 출하 때 `POST /api/deliveries`(eta = 출하 + 운송 시간). PARTIAL 발주도 조회해, 출하 가능 잔량(FR-DLV-01)이 있으면 준비 시간의 절반 뒤에 그 잔량을 보충 납품한다.
 - **FR-SIM-12 물류·검사**: eta에 수량마다 불합격률로 `failQty`를 정해 `POST /api/goods-receipts`.
 - **FR-SIM-13 생산 라인**: 06:00–22:00 가동, 택트 60분(하루 최대 16대). 택트마다 `specCode` 없이 `POST /api/vehicles`를 부른다(어느 계획으로 만들지는 서버가 고른다, FR-PRD-01). 409 `INSUFFICIENT_STOCK`이면 15분 뒤 다시 시도하고, 409 `NO_OPEN_PLAN`이면 다음 택트까지 쉬다.
+  - 라인은 시도 하나가 끝나면 다음 시도를 잡는다: 성공이나 `NO_OPEN_PLAN`이면 60분 뒤, `INSUFFICIENT_STOCK`이면 15분 뒤. 다음 시각이 22:00 이후면 다음 날 06:00이다.
 - **FR-SIM-14 정비소**: 생산된 차마다 72–720시간 뒤 한 번 고장 여부를 굴린다. 기본 확률 0.2%, 숨은 불량 LOT이 들어간 차는 15%. 고장이면 `POST /api/service-claims`. 시뮬레이터는 생산 응답의 LOT 목록으로 어느 차에 숨은 불량이 들어갔는지 안다. 숨은 불량으로 인한 고장이면 클레임에 그 `lotNo`를 함께 보낸다. 고장 확률과 발생 시점은 `sim.claim.*` 설정으로 바꿀 수 있다.
 - **FR-SIM-15 품질 담당자**: 가상 정각마다 `GET /api/quality/suspects`를 조회한다. 의심 LOT을 발견하면 24시간(가상) 뒤 `POST /api/quality-issues`(source `SERVICE_CLAIM`)로 등록한다. BASELINE·PARTFLOW 두 모드에서 똑같이 동작한다.
 
@@ -556,18 +562,26 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 
 | Method | Path | 설명 |
 | --- | --- | --- |
-| GET | `/sim/state` | 가상 시각, 배속, 라인 상태, 대기 작업 수, 협력사별 상태 |
+| GET | `/sim/state` | 가상 시각, 배속, 라인 상태, 대기 작업 수, 협력사별 상태, `errorCount`, 누적 수치(생산 대수, 라인 정지·재개 횟수 등), 멈춘 이유 |
 | PUT | `/sim/speed` | `{speed: 0\|1\|5\|20}` |
 | POST | `/sim/events` | 사건 수동 발생 |
-| POST | `/sim/reset` | 메모리 초기화 + 부품다있소 `POST /api/admin/reset`(local 프로필만) 호출 |
+| POST | `/sim/reset` | 메모리 초기화 + 부품다있소 `POST /api/admin/reset`(local 프로필만) 호출 + 딜러의 첫 주문(FR-SIM-10). 배속은 `sim.speed`로 돌아간다 |
 | GET | `/sim/report?mode=`, `/sim/report/compare?at=` | 누적 KPI, 두 모드 비교(FR-KPI-10, M9) |
 
 3D 월드의 배속·사건 버튼은 이 API를 부른다(CORS는 `http://localhost:5173` 허용).
+
+`/sim/state`의 라인 상태는 시뮬레이터가 기억하는 값이 아니라 부품다있소 `GET /api/line-status`의 응답을 그대로 전달한다(라인 상태의 기준은 부품다있소다). 제어 API와 스텝은 동시에 실행되지 않는다(수동 사건은 진행 중인 스텝이 끝난 뒤, 그때의 가상 시각으로 실행된다).
+
+수동 사건의 `supplierCode`를 생략하면 임의 협력사다(SUPPLIER\_RECALL\_NOTICE는 `lotNo`가 없으면 그 협력사의 마지막 납품 LOT). 모르는 사건·협력사, 부품다있소가 거절한 불량 통보는 부른 쪽에 400으로 알리고 `errorCount`에는 세지 않는다(사람이 넣은 값의 문제다). 초기화 전에는 409, 부품다있소가 응답하지 않으면 503이다.
 
 ### 5.6 오류 처리
 
 - 부품다있소 호출이 5xx나 연결 실패면 같은 요청을 1초 간격 3회 재시도한다. 납품·입고는 멱등키(`deliveryNo`)가 있어 재시도해도 안전하다.
 - 재시도도 실패하면 시계를 멈추고(배속 0) 로그를 남긴다.
+- 멈출 때 실패한 작업은 큐에 그대로 둔다. 배속을 다시 올리면 그 작업부터 실행한다(건너뛰면 납품이나 입고가 통째로 빠져 이후 흐름이 틀어진다).
+- 재시도 횟수와 간격은 `sim.retry.*`로 바꿀 수 있다(기본 3회, 1초).
+- **에러의 범위**: 예상한 409(`INSUFFICIENT_STOCK`, `NO_OPEN_PLAN`, 이미 열린 이슈가 있는 LOT의 `ISSUE_ALREADY_OPEN`)는 에러가 아니다. 그 밖의 4xx는 에러로 세어 `/sim/state`의 `errorCount`에 더하고 로그를 남긴 뒤 계속 진행한다(시계는 멈추지 않는다). 재시도 후에도 남은 5xx·연결 실패는 에러로 세고 시계를 멈춘다.
+- **알려진 한계**: 생산계획 등록(`POST /api/production-plans`)과 차 생산(`POST /api/vehicles`)에는 멱등키가 없다. 서버가 처리했는데 응답만 받지 못한 경우 재시도하면 계획이나 차가 한 번 더 만들어질 수 있다. 납품·입고는 `deliveryNo`가 멱등키라 안전하다.
 
 ## 6. 3D 월드와 이벤트 스펙
 
@@ -869,9 +883,10 @@ POST /api/goods-receipts
 - [x] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.
 - [x] **M5 ERP 연계**: `mock-erp` 앱(compose 서비스 추가), Outbox 적재(4.7), Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 연계 테스트는 부품다있소의 테스트에서만 `mock-erp` 모듈을 참조해 같은 JVM 안에 실제 가상 ERP를 띄워서 한다(운영 코드는 HTTP로만 통신). 완료: 8.1 연계 테스트 통과.
 - [x] **M6 이벤트·3D용 API**: STOMP 설정, 커밋 후 발행, 6.5 이벤트 전부(`KPI`만 M9), 스냅샷·공장·협력사 API. 완료: 테스트 STOMP 클라이언트가 입고 1건에 `GOODS_RECEIVED`를 정확히 1번 받음, 롤백된 요청은 이벤트 0개.
-- [ ] **M7 시뮬레이터**: 5장 전부. 완료 기준은 두 가지다.
-  - 기본: 20배속으로 가상 7일을 에러 없이 완주, 그동안 라인 정지 1회 이상 발생·복구.
-  - 품질 시나리오(별도 테스트, MAX 속도 14일. MAX 속도는 M7에서 만든다): 1일차에 HIDDEN\_DEFECT를 수동 주입하고 `sim.claim.*`으로 고장 확률·발생 시점을 올려, 숨은 불량 → 클레임 → `QUALITY_SUSPECT` → 품질 이슈 등록(FR-SIM-15) → 리콜 목록까지 이어지는 것 확인.
+- [x] **M7 시뮬레이터**: 5장 전부, 로컬 시드와 `/api/admin/reset`(3.3). 완료 기준은 테스트 세 개다. 시뮬레이터 모듈의 테스트에서만 부품다있소를 같은 JVM에 띄우고(운영 코드는 HTTP로만 통신), 이 테스트 전용 MySQL을 쓴다.
+  - 7일 완주: 시드를 고정하고 20배속으로 가상 7일을 완주, `errorCount` 0건. 라인 정지 횟수는 결과에 기록만 한다(난수에 달려 있어 기준으로 삼지 않는다).
+  - 정지·복구: 공급 중단을 수동 주입해 `LINE_STOPPED`가 나고, 입고 뒤 `LINE_RESUMED`가 나는 것을 확인.
+  - 품질 시나리오(MAX 속도 14일. MAX 속도는 M7에서 만든다): 1일차에 HIDDEN\_DEFECT를 수동 주입하고 `sim.claim.*`으로 고장 확률·발생 시점을 올려, 숨은 불량 → 클레임 → `QUALITY_SUSPECT` → 품질 이슈 등록(FR-SIM-15) → 리콜 목록까지 이어지는 것 확인.
 - [ ] **M8 3D 월드**: 프로토타입(`docs/prototype/world-3d-prototype.html`)을 Vite + TypeScript로 옮기고 가짜 백엔드를 지운 뒤 6장 이벤트에 연결. 완료: 새로고침해도 스냅샷으로 같은 장면 복원, 업무 로직 코드 0줄.
 - [ ] **M9 효과 측정(10장)·성능·문서**: BASELINE 모드, `KPI` 이벤트와 `/api/sim/kpi`, 기간 추적 API(FR-KPI-02), 시계열 리포트와 비교 API, `tools/datagen`, `perf/` k6 스크립트, Grafana 대시보드, README(아키텍처 그림, 실행 방법, 8.2 측정 결과, 개선 전후 비교, 시연 영상 링크).
 

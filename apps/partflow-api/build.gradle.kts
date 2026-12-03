@@ -27,6 +27,12 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// 실행용 jar 이름을 고정한다(Dockerfile이 이 이름으로 복사한다).
+tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    archiveFileName.set("partflow-api.jar")
+}
+
+// 일반 jar도 만든다: 시뮬레이터의 완주 테스트가 테스트에서만 이 앱을 같은 JVM에 띄운다.
 tasks.named<Jar>("jar") {
-    enabled = false
+    archiveClassifier.set("plain")
 }
