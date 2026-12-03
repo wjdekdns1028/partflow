@@ -43,6 +43,10 @@ partflow:
       base-ms: 1000               # 간격 = min(base × 2^retry_count, max)
       max-ms: 60000
 
+  # 3D 월드(6장). 여기 적힌 출처에만 /ws 연결과 조회 API의 CORS를 허용한다.
+  world:
+    allowed-origins: ${PARTFLOW_WORLD_ALLOWED_ORIGINS:http://localhost:5173}
+
 # MyBatis는 재귀 전개·집계·추적 조회에 쓴다(JPA는 마스터·단건).
 mybatis:
   mapper-locations: classpath:mapper/*.xml
