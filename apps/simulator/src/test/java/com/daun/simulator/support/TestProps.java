@@ -33,4 +33,37 @@ public final class TestProps {
                 new SimProperties.Claim(72, 720, 0.002, 0.15), new SimProperties.Quality(24),
                 new SimProperties.Events(12, 0.05, 24, 0.05, 6, 0.03), suppliers);
     }
+
+    /** 난수가 끼지 않는 협력사: 지연 확률 0, 불합격률 0. 준비·운송 시간은 그대로다. */
+    public static SimProperties calm(String speed) {
+        SimProperties base = with(speed, null);
+        Map<String, SimProperties.Supplier> suppliers = new LinkedHashMap<>();
+        base.suppliers().forEach((code, s) -> suppliers.put(code, new SimProperties.Supplier(s.name(), s.prepHours(),
+                0.0, s.delayMinHours(), s.delayMaxHours(), 0.0, s.transitHours())));
+        return withSuppliers(base, suppliers);
+    }
+
+    public static SimProperties withSupplier(SimProperties base, String code, SimProperties.Supplier supplier) {
+        Map<String, SimProperties.Supplier> suppliers = new LinkedHashMap<>(base.suppliers());
+        suppliers.put(code, supplier);
+        return withSuppliers(base, suppliers);
+    }
+
+    public static SimProperties withSuppliers(SimProperties b, Map<String, SimProperties.Supplier> suppliers) {
+        return new SimProperties(b.randomSeed(), b.speed(), b.startTime(), b.stopAt(), b.resetOnStart(),
+                b.loopEnabled(), b.allowedOrigins(), b.partflow(), b.retry(), b.dealer(), b.line(), b.claim(),
+                b.quality(), b.events(), suppliers);
+    }
+
+    public static SimProperties withEvents(SimProperties b, SimProperties.Events events) {
+        return new SimProperties(b.randomSeed(), b.speed(), b.startTime(), b.stopAt(), b.resetOnStart(),
+                b.loopEnabled(), b.allowedOrigins(), b.partflow(), b.retry(), b.dealer(), b.line(), b.claim(),
+                b.quality(), events, b.suppliers());
+    }
+
+    public static SimProperties withClaim(SimProperties b, SimProperties.Claim claim) {
+        return new SimProperties(b.randomSeed(), b.speed(), b.startTime(), b.stopAt(), b.resetOnStart(),
+                b.loopEnabled(), b.allowedOrigins(), b.partflow(), b.retry(), b.dealer(), b.line(), claim,
+                b.quality(), b.events(), b.suppliers());
+    }
 }
