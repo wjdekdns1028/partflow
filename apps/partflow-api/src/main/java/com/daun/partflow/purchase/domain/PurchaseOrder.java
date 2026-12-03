@@ -106,10 +106,17 @@ public class PurchaseOrder {
         return po;
     }
 
-    /** CREATED → SENT (발주 전송). 이벤트에 id가 담기므로 저장된 발주에서 부른다. */
-    public PurchaseOrderSentEvent send() {
+    /** CREATED → SENT (발주 전송). */
+    public void send() {
         transitionTo(PoStatus.SENT, "전송");
-        return new PurchaseOrderSentEvent(id, poNo, supplierId, itemId, qty, needBy);
+    }
+
+    /**
+     * 전송 이벤트. id가 담기므로 저장된 발주에서 부른다. 방송(PO_SENT)이 커밋 후에 다시 조회하지 않도록
+     * 협력사·품목 코드를 부르는 쪽이 넘긴다(발주는 id만 갖고 있다).
+     */
+    public PurchaseOrderSentEvent sentEvent(String supplierCode, String itemCode) {
+        return new PurchaseOrderSentEvent(id, poNo, supplierId, supplierCode, itemId, itemCode, qty, needBy);
     }
 
     /** SENT → ACKED (협력사 확인). */

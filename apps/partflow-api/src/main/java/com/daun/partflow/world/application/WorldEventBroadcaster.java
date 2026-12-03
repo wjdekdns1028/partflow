@@ -18,6 +18,7 @@ import com.daun.partflow.production.domain.ProductionEvents.CarProduced;
 import com.daun.partflow.production.domain.ProductionEvents.LineResumed;
 import com.daun.partflow.production.domain.ProductionEvents.LineStopped;
 import com.daun.partflow.purchase.domain.DeliveryDelayedEvent;
+import com.daun.partflow.purchase.domain.PurchaseOrderSentEvent;
 import com.daun.partflow.purchase.domain.SupplierNoticeEvent;
 import com.daun.partflow.purchase.domain.TruckDepartedEvent;
 import com.daun.partflow.quality.domain.QualityEvents;
@@ -50,6 +51,16 @@ public class WorldEventBroadcaster {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(ClockTickedEvent event) {
         broadcast("CLOCK", payload("simTime", event.simTime(), "speed", event.speed()));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(PurchaseOrderSentEvent event) {
+        broadcast("PO_SENT", payload(
+                "poNo", event.poNo(),
+                "supplierCode", event.supplierCode(),
+                "itemCode", event.itemCode(),
+                "qty", event.qty(),
+                "needBy", event.needBy()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
