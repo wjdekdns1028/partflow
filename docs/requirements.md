@@ -623,7 +623,9 @@ ALTER TABLE vehicle ADD COLUMN seq INT NOT NULL;   -- UNIQUE. 기존 행은 VIN�
 - 건물 클릭 → 오른쪽 패널: 공장 `GET /api/world/factory`(품목별 재고 · 차 몇 대분인지 · 열린 발주 · 라인 상태), 협력사 `GET /api/world/suppliers/{code}`(납품 횟수 · 지연 횟수 · 최근 LOT 4개 · 통보), 출고장 `GET /api/recalls`.
 - 상단 바: 가상 시각, 배속 버튼(0·1·5·20), 생산 누계, 라인 상태.
 - 협력사 패널 버튼: “불량 통보”(SUPPLIER\_RECALL\_NOTICE), “24시간 공급 중단”(SUPPLIER\_HALT) → 시뮬레이터 `POST /sim/events`. 불량 통보는 패널에 보이는 최근 LOT 중 가장 최근 것을 `lotNo`로 명시해 보낸다(화면에 보이는 LOT과 통보되는 LOT이 같아야 한다). LOT이 없으면 버튼을 끈다.
-- 오른쪽 아래 이벤트 로그: 최근 20개, `가상시각 TYPE {payload 요약}`.
+- 오른쪽 아래 이벤트 로그: 최근 20개, `가상시각 TYPE {payload 요약}`. `CLOCK`은 매 가상 시간마다 오므로 로그에 넣지 않는다.
+- 패널이 열려 있는 동안 `CLOCK`이 아닌 이벤트가 오면 그 패널의 조회 API를 다시 부른다(1초에 한 번 이하). 3D 월드는 패널 값을 직접 고쳐 계산하지 않는다.
+- 시뮬레이터에 부탁한 일(배속, 사건)이 실패하면 상단 바에 이유를 5초 동안 보여준다.
 
 패널 API의 값은 이렇게 정한다(응답 예시는 6.7).
 
