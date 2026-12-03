@@ -112,7 +112,8 @@ class WorldEventPayloadTest extends WorldIntegrationTest {
         JsonNode car = produced("DA1-STD");
 
         JsonNode payload = only("CAR_PRODUCED").get("payload");
-        assertThat(fields(payload)).containsExactly("vin", "specCode", "planNo", "producedAt", "recall");
+        assertThat(fields(payload)).containsExactly("vin", "seq", "specCode", "planNo", "producedAt", "recall");
+        assertThat(payload.get("seq").asInt()).isEqualTo(1);
         assertThat(payload.get("vin").asText()).isEqualTo(car.get("vin").asText());
         assertThat(payload.get("specCode").asText()).isEqualTo("DA1-STD");
         assertThat(payload.get("planNo").asText()).isEqualTo(planNo);

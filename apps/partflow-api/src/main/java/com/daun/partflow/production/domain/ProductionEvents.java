@@ -13,7 +13,8 @@ public final class ProductionEvents {
     public record Missing(String itemCode, int required, int available) {
     }
 
-    public record CarProduced(Long vehicleId, String vin, String specCode, String planNo, LocalDateTime producedAt,
+    /** seq는 전체 생산 순번(1부터, VIN의 순번과 같다). */
+    public record CarProduced(Long vehicleId, String vin, int seq, String specCode, String planNo, LocalDateTime producedAt,
             boolean recall) {
     }
 

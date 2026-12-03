@@ -27,7 +27,8 @@ class WorldApiTest extends ProductionIntegrationTest {
         JsonNode snapshot = json(mvc.perform(get("/api/world/snapshot")).andExpect(status().isOk()));
 
         assertThat(fields(snapshot)).containsExactly("simTime", "speed", "line", "producedTotal", "suppliers",
-                "inTransit", "recentVehicles", "openIssues");
+                "inTransit", "recentVehicles", "openIssues", "suspects");
+        assertThat(snapshot.get("suspects")).isEmpty();
         assertThat(snapshot.get("simTime").asText()).isEqualTo("2026-12-01T06:00:00");
         assertThat(snapshot.get("speed").asInt()).isZero();
         assertThat(fields(snapshot.get("line"))).containsExactly("status", "reason");
@@ -91,7 +92,7 @@ class WorldApiTest extends ProductionIntegrationTest {
         String second = produced("DA1-STD").get("vin").asText();
 
         JsonNode before = json(mvc.perform(get("/api/world/snapshot")));
-        assertThat(fields(before.get("recentVehicles").get(0))).containsExactly("vin", "specCode", "producedAt",
+        assertThat(fields(before.get("recentVehicles").get(0))).containsExactly("vin", "seq", "specCode", "producedAt",
                 "recall");
         // 늦게 만든 차가 앞에 온다
         assertThat(before.get("recentVehicles").get(0).get("vin").asText()).isEqualTo(second);
@@ -161,6 +162,40 @@ class WorldApiTest extends ProductionIntegrationTest {
         assertThat(recent).hasSize(21);
         assertThat(recent.get(0).get("vin").asText()).isEqualTo(vins.get(21));
         assertThat(recent.get(20).get("vin").asText()).isEqualTo(vins.get(1));
+        // seq는 전체 생산 순번이다: 22번째 차가 22, 가장 오래된 것이 2. VIN의 순번과 같다
+        assertThat(recent.get(0).get("seq").asInt()).isEqualTo(22);
+        assertThat(recent.get(20).get("seq").asInt()).isEqualTo(2);
+        assertThat(recent).allSatisfy(car -> assertThat(car.get("vin").asText())
+                .endsWith("%06d".formatted(car.get("seq").asInt())));
+    }
+
+    @Test
+    void 스냅샷의_suspects는_의심_LOT_조회와_같고_이슈를_등록하면_빠진다() throws Exception {
+        plan("DA1-STD", 2, "2026-12-02T18:00:00");
+        String first = produced("DA1-STD").get("vin").asText();
+        String second = produced("DA1-STD").get("vin").asText();
+        for (String vin : List.of(first, second, first)) {
+            mvc.perform(post("/api/service-claims").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"vin\":\"%s\",\"itemCode\":\"P-MTR\",\"symptom\":\"창문 고장\"}".formatted(vin)))
+                    .andExpect(status().isCreated());
+        }
+
+        JsonNode suspects = json(mvc.perform(get("/api/world/snapshot"))).get("suspects");
+        JsonNode queried = json(mvc.perform(get("/api/quality/suspects")));
+
+        assertThat(suspects).hasSize(1);
+        assertThat(fields(suspects.get(0))).containsExactly("lotNo", "supplierCode", "claimCount");
+        assertThat(suspects.get(0).get("lotNo").asText()).isEqualTo("MTR-INIT-001")
+                .isEqualTo(queried.get(0).get("lotNo").asText());
+        assertThat(suspects.get(0).get("supplierCode").asText()).isEqualTo("SUP-04");
+        assertThat(suspects.get(0).get("claimCount").asInt()).isEqualTo(3)
+                .isEqualTo(queried.get(0).get("claimCount").asInt());
+
+        // 품질 이슈를 등록하면 의심 목록에서 빠진다(FR-QA-04)
+        mvc.perform(post("/api/quality-issues").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lotNo\":\"MTR-INIT-001\",\"source\":\"SERVICE_CLAIM\",\"description\":\"클레임 3건\"}"))
+                .andExpect(status().isCreated());
+        assertThat(json(mvc.perform(get("/api/world/snapshot"))).get("suspects")).isEmpty();
     }
 
     // ---------- 공장 패널 ----------

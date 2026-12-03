@@ -30,7 +30,7 @@
 
     <!-- recall: OPEN이거나 SCRAP으로 종료된 이슈의 LOT이 들어간 차(QualityMapper의 리콜 조건과 같다). -->
     <select id="findRecentVehicles" resultType="com.daun.partflow.world.infra.WorldMapper$VehicleRow">
-        SELECT v.vin AS vin, s.spec_code AS specCode, v.produced_at AS producedAt,
+        SELECT v.vin AS vin, v.seq AS seq, s.spec_code AS specCode, v.produced_at AS producedAt,
                EXISTS (
                    SELECT 1
                    FROM lot_consumption lc
