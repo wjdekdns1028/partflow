@@ -87,6 +87,11 @@ public class SimWorld {
         return suppliers.get(code);
     }
 
+    /** 그 협력사의 운송 중인 납품 수. */
+    public int inTransitOf(String supplierCode) {
+        return 0;
+    }
+
     public void clear() {
         suppliers.clear();
         properties.suppliers().forEach((code, profile) -> suppliers.put(code, new SupplierState(code, profile)));

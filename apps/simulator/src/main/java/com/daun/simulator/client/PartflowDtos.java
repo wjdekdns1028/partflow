@@ -23,7 +23,7 @@ public final class PartflowDtos {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record LineStatus(String status, String reason) {
+    public record LineStatus(String status, String reason, LocalDateTime changedAt) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

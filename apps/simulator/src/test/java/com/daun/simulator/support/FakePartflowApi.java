@@ -43,7 +43,7 @@ public class FakePartflowApi implements PartflowApi {
 
     @Override
     public ApiResult<LineStatus> lineStatus() {
-        return record("lineStatus", new LineStatus("RUNNING", null));
+        return record("lineStatus", new LineStatus("RUNNING", null, null));
     }
 
     @Override

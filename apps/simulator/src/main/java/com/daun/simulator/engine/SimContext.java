@@ -12,6 +12,7 @@ public interface SimContext {
     /** 마지막으로 시계를 보낸 가상 시각(정각). */
     LocalDateTime now();
 
+    /** 작업을 예약한다. 지금 실행 중인 작업의 시각보다 이르면 그 시각으로 당긴다(X-Sim-Time이 뒤로 가지 않게). */
     void schedule(LocalDateTime at, String name, Task task);
 
     /** 그 에이전트의 난수(FR-SIM-04). */
