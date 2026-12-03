@@ -22,12 +22,30 @@ jobs:
       # Testcontainers는 러너에 기본 설치된 Docker를 쓴다.
       - run: ./gradlew build
 
+  world-3d:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/world-3d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/world-3d/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
   image:
     if: github.event_name == 'push'
-    needs: build
+    needs: [build, world-3d]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: docker build -f apps/partflow-api/Dockerfile -t partflow-api:${{ github.sha }} .
       - run: docker build -f apps/mock-erp/Dockerfile -t mock-erp:${{ github.sha }} .
       - run: docker build -f apps/simulator/Dockerfile -t simulator:${{ github.sha }} .
+      - run: docker build -f frontend/world-3d/Dockerfile -t world-3d:${{ github.sha }} .

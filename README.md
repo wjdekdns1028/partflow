@@ -15,6 +15,8 @@ curl http://localhost:8082/actuator/health   # 가상 ERP
 curl http://localhost:8081/sim/state         # 시뮬레이터
 ```
 
+3D 월드는 브라우저에서 <http://localhost:5173>으로 연다.
+
 ### 시뮬레이터
 
 시뮬레이터(8081)는 딜러, 협력사, 물류, 생산 라인, 정비소, 품질 담당자를 흉내 내며 부품다있소 API를 부른다. 부품다있소 DB에는 접근하지 않는다.
@@ -30,6 +32,24 @@ curl -X POST localhost:8081/sim/reset                                           
 ```
 
 수동 사건은 `SUPPLIER_HALT`, `LOGISTICS_DELAY`, `HIDDEN_DEFECT`, `SUPPLIER_RECALL_NOTICE`다. 설정(`sim.*`)의 기본값은 `apps/simulator/src/main/resources/simulator.yml`에 있고, 실행 인자나 환경 변수로 바꾼다(예: `--sim.random-seed=7`, `--sim.speed=MAX --sim.stop-at=2026-12-15T06:00:00`).
+
+### 3D 월드
+
+3D 월드(5173)는 부품다있소가 보내는 스냅샷(`GET /api/world/snapshot`)과 이벤트(`/ws` → `/topic/world`)만 보고 그린다. 재고·발주·불량은 계산하지 않고, 배속과 수동 사건은 시뮬레이터에 부탁한다.
+
+- 처음에는 배속이 0이라 멈춰 있다. 상단 바의 배속 버튼(×1·×5·×20)을 누르면 움직인다.
+- 건물을 누르면 오른쪽 패널에 공장·협력사·출고장 정보가 나온다. 협력사 패널에서 “불량 통보”, “24시간 공급 중단”을 보낼 수 있다.
+- 새로고침하거나 연결이 끊겼다 다시 붙으면 스냅샷으로 현재 상태를 다시 받는다. 이벤트 로그, 불량 깜박임, 하역·복귀 중이던 트럭은 복원하지 않는다.
+- 주소는 `http://localhost:5173`이어야 한다(부품다있소와 시뮬레이터가 이 출처만 허용한다).
+
+```bash
+cd frontend/world-3d
+npm ci
+npm run dev      # 개발 서버(5173). compose의 world-3d와 같은 포트라 둘 중 하나만 띄운다
+npm run check && npm test && npm run build
+```
+
+접속 주소를 바꾸려면 빌드할 때 `VITE_PARTFLOW_URL`, `VITE_SIM_URL`을 준다(기본값 `http://localhost:8080`, `http://localhost:8081`).
 
 ### IDE에서 직접 실행할 때
 
