@@ -23,7 +23,7 @@ class SupplyAgentsTest {
     private SimEngine engine(SimProperties properties) {
         world = new SimWorld(properties);
         SimEngine engine = new SimEngine(properties, api, world, List.of(new DealerAgent(properties),
-                new SupplierAgent(world), new LineAgent(properties, world)));
+                new SupplierAgent(world), new LineAgent(properties, world, new ServiceShopAgent(properties, world))));
         engine.reset();
         return engine;
     }
@@ -225,7 +225,7 @@ class SupplyAgentsTest {
                 d.quality(), d.events(), d.suppliers());
         SimWorld w = new SimWorld(properties);
         SimEngine engine = new SimEngine(properties, fake, w, List.of(new DealerAgent(properties),
-                new SupplierAgent(w), new LineAgent(properties, w)));
+                new SupplierAgent(w), new LineAgent(properties, w, new ServiceShopAgent(properties, w))));
         engine.reset();
         for (int i = 0; i < 20; i++) {
             fake.addOrder("SUP-0" + (i % 6 + 1), "PO-" + i, 500);

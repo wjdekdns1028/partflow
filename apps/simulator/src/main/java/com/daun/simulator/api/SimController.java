@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.daun.simulator.agent.EventAgent;
 import com.daun.simulator.client.ApiResult;
 import com.daun.simulator.client.PartflowDtos.LineStatus;
 import com.daun.simulator.client.PartflowUnavailableException;
@@ -20,10 +21,23 @@ import com.daun.simulator.engine.Speed;
 @RestController
 public class SimController {
 
-    private final SimEngine engine;
+    /** POST /sim/events 요청(FR-SIM-20). supplierCode가 없으면 임의 협력사다. */
+    public record EventRequest(String type, String supplierCode, String lotNo) {
+    }
 
-    public SimController(SimEngine engine) {
+    private final SimEngine engine;
+    private final EventAgent events;
+
+    public SimController(SimEngine engine, EventAgent events) {
         this.engine = engine;
+        this.events = events;
+    }
+
+    /** 진행 중인 스텝이 끝난 뒤, 그때의 가상 시각으로 실행된다. */
+    @PostMapping("/sim/events")
+    public EventAgent.Injected event(@RequestBody EventRequest request) {
+        return engine.between(context -> events.inject(context, request.type(), request.supplierCode(),
+                request.lotNo()));
     }
 
     @GetMapping("/sim/state")

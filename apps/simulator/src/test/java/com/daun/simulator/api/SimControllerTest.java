@@ -97,6 +97,34 @@ class SimControllerTest {
     }
 
     @Test
+    void 사건을_수동으로_발생시킨다() throws Exception {
+        mvc.perform(post("/sim/reset"));
+
+        mvc.perform(post("/sim/events").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\": \"SUPPLIER_HALT\", \"supplierCode\": \"SUP-04\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("SUPPLIER_HALT"))
+                .andExpect(jsonPath("$.supplierCode").value("SUP-04"))
+                .andExpect(jsonPath("$.simTime").value("2026-12-01T06:00:00"));
+        mvc.perform(get("/sim/state"))
+                .andExpect(jsonPath("$.suppliers[3].halted").value(true))
+                .andExpect(jsonPath("$.suppliers[3].haltedUntil").value("2026-12-02T06:00:00"))
+                .andExpect(jsonPath("$.stats.supplierHalts").value(1));
+    }
+
+    @Test
+    void 모르는_사건은_400이다() throws Exception {
+        mvc.perform(post("/sim/reset"));
+
+        mvc.perform(post("/sim/events").contentType(MediaType.APPLICATION_JSON).content("{\"type\": \"X\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mvc.perform(post("/sim/events").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\": \"HIDDEN_DEFECT\", \"supplierCode\": \"SUP-99\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void CORS는_3D_월드_출처에만_연다() throws Exception {
         mvc.perform(options("/sim/speed").header("Origin", "http://localhost:5173")
                         .header("Access-Control-Request-Method", "PUT"))

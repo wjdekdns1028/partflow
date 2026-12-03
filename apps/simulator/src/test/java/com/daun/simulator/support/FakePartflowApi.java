@@ -22,6 +22,8 @@ public class FakePartflowApi implements PartflowApi {
     /** 호출 기록. 예: "clock 2026-12-01T07:00 speed=1" */
     public final List<String> calls = new ArrayList<>();
     public boolean down;
+    /** 품질 이슈 등록이 이 에러 코드로 실패한다(null이면 성공). */
+    public String issueError;
 
     private <T> ApiResult<T> record(String call, T body) {
         if (down) {
@@ -69,7 +71,7 @@ public class FakePartflowApi implements PartflowApi {
 
     @Override
     public ApiResult<Delivery> delay(LocalDateTime at, String deliveryNo, LocalDateTime newEta) {
-        return record("delay " + at + " " + deliveryNo, null);
+        return record("delay " + at + " " + deliveryNo + " eta=" + newEta, null);
     }
 
     @Override
@@ -88,7 +90,7 @@ public class FakePartflowApi implements PartflowApi {
 
     @Override
     public ApiResult<Void> claim(LocalDateTime at, String vin, String itemCode, String symptom, String lotNo) {
-        return record("claim " + at + " " + vin, null);
+        return record("claim " + at + " " + vin + " " + itemCode + " lot=" + lotNo, null);
     }
 
     @Override
@@ -98,6 +100,10 @@ public class FakePartflowApi implements PartflowApi {
 
     @Override
     public ApiResult<Void> registerIssue(LocalDateTime at, String lotNo, String source, String description) {
+        if (issueError != null && !down) {
+            calls.add("issue " + at + " " + lotNo + " " + source + " → " + issueError);
+            return ApiResult.failed("ISSUE_ALREADY_OPEN".equals(issueError) ? 409 : 404, issueError, issueError);
+        }
         return record("issue " + at + " " + lotNo + " " + source, null);
     }
 
