@@ -578,6 +578,7 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - Vite + TypeScript + Three.js(`three/examples/jsm/controls/OrbitControls`), 실시간은 `@stomp/stompjs`.
 - 시작 시 `GET /api/world/snapshot`으로 초기 상태를 받고, `ws://localhost:8080/ws`에 연결해 `/topic/world`를 구독한다.
 - 연결이 끊기면 5초마다 재연결하고, 다시 연결되면 스냅샷을 다시 받는다. 화면 상단에 연결 상태를 표시한다.
+- 부품다있소는 `partflow.world.allowed-origins`(기본 `http://localhost:5173`)에 적힌 출처에만 `/ws` 연결과 `GET /api/world/**`, `GET /api/recalls`의 CORS를 허용한다. 쓰기 API는 열지 않는다.
 - 클라이언트 가상 시각 = 마지막 `CLOCK`의 `simTime` + (경과 실제 초 × 배속)시간. 다음 `CLOCK`이 오면 그 값으로 맞춘다.
 
 ### 6.2 장면 구성
@@ -604,6 +605,13 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 - 협력사 패널 버튼: “불량 통보”(SUPPLIER\_RECALL\_NOTICE), “24시간 공급 중단”(SUPPLIER\_HALT) → 시뮬레이터 `POST /sim/events`.
 - 오른쪽 아래 이벤트 로그: 최근 20개, `가상시각 TYPE {payload 요약}`.
 
+패널 API의 값은 이렇게 정한다(응답 예시는 6.7).
+
+- **차 몇 대분**(`vehiclesCovered`): 품목별로 `현재고 ÷ 그 품목을 쓰는 사양 중 가장 큰 대당 소요량`(내림). 어떤 사양을 만들어도 최소 이만큼은 만들 수 있다는 값이다. 어느 사양에도 쓰이지 않는 품목은 `null`.
+- **열린 발주**: 상태가 CREATED·SENT·ACKED·SHIPPED·PARTIAL인 발주.
+- **납품 횟수**: 그 협력사의 납품 전체 건수. **지연 횟수**: 그중 `eta > need_by`인 건수(`TRUCK_DEPARTED`·스냅샷의 `late`와 같은 기준이고, 지연 통보로 `eta`가 바뀌면 바뀐 값으로 센다).
+- **최근 LOT 4개**: 입고 시각이 늦은 순. **통보**: 최근 5건(종류, 기간, 메시지).
+
 ### 6.4 이벤트 봉투
 
 ```json
@@ -616,6 +624,12 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 ```
 
 클라이언트는 `eventId`로 중복을 걸러낸다(최근 500개 기억).
+
+- `eventId`는 방송할 때 만드는 UUID다. `simTime`은 **방송 시점의 업무 시계 값**이다(커밋 직후라 발생 시각과 사실상 같다. 발생 시각이 중요한 이벤트는 payload에 따로 담는다: `shippedAt`, `producedAt`).
+- 방송은 트랜잭션이 커밋된 뒤에만 한다. 롤백된 요청은 이벤트를 내지 않는다.
+- **순서는 보장하지 않는다.** 이벤트는 각자의 트랜잭션이 커밋될 때 나가므로, 정각의 `POST /api/sim/clock`에서 MRP가 돌면 자동 발주의 `PO_SENT`와 `CLOCK`의 순서는 정해져 있지 않다.
+- **방송 실패**: 이미 커밋된 뒤라 되돌리지 않는다. ERROR 로그만 남기고 API 응답은 정상으로 준다. 이벤트를 저장하거나 다시 보내지 않으며, 놓친 이벤트는 3D가 재연결 때 스냅샷으로 복구한다(6.1).
+- payload가 없는 이벤트(`LINE_RESUMED`)는 빈 객체 `{}`를 보낸다.
 
 ### 6.5 이벤트 목록
 
@@ -652,6 +666,32 @@ ALTER TABLE goods_receipt ADD COLUMN on_hand_after INT NOT NULL DEFAULT 0;
 ```
 
 `recentVehicles`는 최근 21대다.
+`recentVehicles`는 생산 시각이 늦은 순이다. `inTransit`은 상태가 IN\_TRANSIT인 납품, `openIssues`는 OPEN인 품질 이슈, `suppliers`는 전체 협력사(코드 순)다. `recall`은 `/api/recalls`와 같은 기준(FR-TRC-03)이다.
+
+### 6.7 패널 API
+
+`GET /api/world/factory`
+
+```json
+{
+  "line": { "status": "RUNNING", "reason": null, "changedAt": "2026-12-01T06:00:00" },
+  "items": [ { "itemCode": "P-MTR", "name": "모터", "onHandQty": 10, "vehiclesCovered": 2 } ],
+  "openOrders": [ { "poNo": "PO-261202-0001", "supplierCode": "SUP-04", "itemCode": "P-MTR", "qty": 64, "receivedQty": 0, "status": "SENT", "needBy": "2026-12-02T22:00:00", "late": false } ]
+}
+```
+
+`items`는 재고 행이 있는 품목(구매품)을 품목 코드 순으로, `openOrders`는 납기 순으로 준다.
+
+`GET /api/world/suppliers/{code}` (없는 코드는 404 `NOT_FOUND`)
+
+```json
+{
+  "code": "SUP-04", "name": "동아전장", "status": "ACTIVE",
+  "deliveryCount": 12, "lateCount": 3,
+  "recentLots": [ { "lotNo": "MTR-261202-001", "itemCode": "P-MTR", "receivedQty": 64, "remainingQty": 60, "status": "AVAILABLE", "receivedAt": "2026-12-02T14:00:00" } ],
+  "notices": [ { "type": "HALT", "fromAt": "2026-12-02T09:00:00", "toAt": "2026-12-03T09:00:00", "message": "설비 점검" } ]
+}
+```
 
 ## 7. REST API
 
@@ -828,7 +868,7 @@ POST /api/goods-receipts
 - [x] **M3 발주·납품·입고**: 발주 상태 전이표(4.4), FR-PO-01\~05(수동 발주·전송·취소 포함), 관리자 발주 조회, 재고·LOT 조회, `inventory` 패키지, FR-DLV-01·02, FR-GR, 멱등 처리. 완료: 입고 동시성 테스트(100건 모두 성공)와 멱등 테스트(8.1) 통과, 불합격이 있는 입고 뒤 보충 납품으로 발주가 PARTIAL → SHIPPED → RECEIVED가 되는 것 확인.
 - [x] **M4 생산·추적·품질**: FR-PRD, FR-TRC, FR-QA-01\~04(이슈 종료·의심 LOT 조회 포함), FR-SUP. 완료: 생산 동시성 테스트(100건 모두 성공) 통과, 불량 등록 후 `/api/recalls`가 정방향 추적 결과와 일치, `specCode` 없는 생산이 만들 수 있는 계획을 골라 생산.
 - [x] **M5 ERP 연계**: `mock-erp` 앱(compose 서비스 추가), Outbox 적재(4.7), Relay, 재시도, 로그, 수동 재처리(FR-ERP-01\~05, 7.4). 연계 테스트는 부품다있소의 테스트에서만 `mock-erp` 모듈을 참조해 같은 JVM 안에 실제 가상 ERP를 띄워서 한다(운영 코드는 HTTP로만 통신). 완료: 8.1 연계 테스트 통과.
-- [ ] **M6 이벤트·3D용 API**: STOMP 설정, 커밋 후 발행, 6.5 이벤트 전부(`KPI`만 M9), 스냅샷·공장·협력사 API. 완료: 테스트 STOMP 클라이언트가 입고 1건에 `GOODS_RECEIVED`를 정확히 1번 받음, 롤백된 요청은 이벤트 0개.
+- [x] **M6 이벤트·3D용 API**: STOMP 설정, 커밋 후 발행, 6.5 이벤트 전부(`KPI`만 M9), 스냅샷·공장·협력사 API. 완료: 테스트 STOMP 클라이언트가 입고 1건에 `GOODS_RECEIVED`를 정확히 1번 받음, 롤백된 요청은 이벤트 0개.
 - [ ] **M7 시뮬레이터**: 5장 전부. 완료 기준은 두 가지다.
   - 기본: 20배속으로 가상 7일을 에러 없이 완주, 그동안 라인 정지 1회 이상 발생·복구.
   - 품질 시나리오(별도 테스트, MAX 속도 14일. MAX 속도는 M7에서 만든다): 1일차에 HIDDEN\_DEFECT를 수동 주입하고 `sim.claim.*`으로 고장 확률·발생 시점을 올려, 숨은 불량 → 클레임 → `QUALITY_SUSPECT` → 품질 이슈 등록(FR-SIM-15) → 리콜 목록까지 이어지는 것 확인.

@@ -17,6 +17,7 @@ import com.daun.partflow.purchase.api.PurchaseOrderResponse;
 import com.daun.partflow.purchase.domain.PoStatus;
 import com.daun.partflow.purchase.domain.PurchaseOrder;
 import com.daun.partflow.purchase.infra.PurchaseMapper;
+import com.daun.partflow.purchase.infra.PurchaseMapper.PoRow;
 import com.daun.partflow.purchase.infra.PurchaseOrderRepository;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -107,10 +108,11 @@ public class PurchaseOrderService {
     @Transactional
     public PurchaseOrderResponse send(String poNo) {
         PurchaseOrder po = lock(poNo);
-        var sent = po.send();
+        po.send();
         poRepository.flush();
-        events.publishEvent(sent);
-        return response(poNo);
+        PoRow row = purchaseMapper.findByPoNo(poNo);
+        events.publishEvent(po.sentEvent(row.supplierCode(), row.itemCode()));
+        return PurchaseOrderResponse.of(row);
     }
 
     /** SENT → ACKED (FR-PO-02). */

@@ -28,7 +28,8 @@ public final class MrpRows {
     }
 
     /** Step 3 입력: 발주량이 있는 품목과 기본 협력사·단가(없으면 null). */
-    public record ReleaseCandidate(Long itemId, String itemCode, Long supplierId, BigDecimal unitPrice,
+    public record ReleaseCandidate(Long itemId, String itemCode, Long supplierId, String supplierCode,
+            BigDecimal unitPrice,
             int plannedQty, LocalDateTime needBy, LocalDateTime orderBy, boolean late) {
     }
 
