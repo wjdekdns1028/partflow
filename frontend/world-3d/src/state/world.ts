@@ -1,7 +1,7 @@
 import type { ClockBase } from './clock';
 import { truckPosition } from './motion';
 import { parseSim } from './time';
-import type { Snapshot, WorldEvent } from '../types';
+import type { Kpi, Snapshot, WorldEvent } from '../types';
 
 /**
  * 화면 상태. 스냅샷과 이벤트에 담긴 값을 그대로 옮겨 담는다.
@@ -65,6 +65,8 @@ export interface WorldState {
   cars: Map<number, Car>;
   /** 의심 LOT 번호 → 협력사 코드. */
   suspects: Map<string, string | null>;
+  /** 시뮬레이터가 보낸 마지막 실적. 받은 적이 없으면 null. */
+  kpi: Kpi | null;
   /** 최근 이벤트, 새것이 앞. */
   log: LogEntry[];
   /** 상태가 바뀔 때마다 1씩 오른다. 화면이 다시 그릴지 판단하는 데 쓴다. */
@@ -81,6 +83,7 @@ export function emptyState(): WorldState {
     trucks: new Map(),
     cars: new Map(),
     suspects: new Map(),
+    kpi: null,
     log: [],
     version: 0,
   };
@@ -115,6 +118,7 @@ export function applySnapshot(state: WorldState, snapshot: Snapshot, realNow: nu
   }
 
   state.suspects = new Map(snapshot.suspects.map((s) => [s.lotNo, s.supplierCode]));
+  state.kpi = snapshot.kpi ?? null;
   state.version++;
 }
 
@@ -215,13 +219,20 @@ export function applyEvent(state: WorldState, event: WorldEvent, realNow: number
     case 'ERP_FAILED':
       level = 'bad';
       break;
+    case 'KPI':
+      // 받은 값을 그대로 둔다. 여기서 더하거나 빼지 않는다(FR-KPI-12).
+      state.kpi = {
+        mode: str(p.mode), seed: num(p.seed), revenue: num(p.revenue), lineStopHours: num(p.lineStopHours),
+        avgInventoryValue: num(p.avgInventoryValue), recallCount: num(p.recallCount), profit: num(p.profit),
+      };
+      break;
     default:
       // PO_SENT, ERP_SENT, 그리고 아직 모르는 이벤트: 로그만
       break;
   }
 
-  // CLOCK은 가상 1시간마다 와서 로그를 덮어 버리므로 로그에 넣지 않는다(상단 바의 시계가 보여준다).
-  if (event.type !== 'CLOCK') {
+  // CLOCK과 KPI는 가상 1시간마다 와서 로그를 덮어 버리므로 로그에 넣지 않는다(상단 바와 실적 보드가 보여준다).
+  if (event.type !== 'CLOCK' && event.type !== 'KPI') {
     state.log.unshift({ eventId: event.eventId, simTime: eventTime, type: event.type, summary: summarize(p), level });
     state.log.length = Math.min(state.log.length, LOG_SIZE);
   }

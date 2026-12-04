@@ -9,6 +9,7 @@ import { simNow } from './state/clock';
 import { applyEvent, applySnapshot, emptyState, pruneTrucks } from './state/world';
 import type { ConnectionStatus } from './types';
 import { InfoPanel } from './ui/InfoPanel';
+import { KpiBoard } from './ui/KpiBoard';
 import { LogView } from './ui/LogView';
 import { TopBar } from './ui/TopBar';
 
@@ -24,6 +25,7 @@ let status: ConnectionStatus = 'connecting';
 
 const topBar = new TopBar(document.getElementById('topbar')!, (speed) => sim.setSpeed(speed));
 const logView = new LogView(document.getElementById('log')!);
+const kpiBoard = new KpiBoard(document.getElementById('kpi')!, sim.compare);
 const panel = new InfoPanel(document.getElementById('info')!, {
   haltSupplier: sim.haltSupplier,
   recallNotice: sim.recallNotice,
@@ -49,7 +51,7 @@ const connection = new WorldConnection({
     if (applyEvent(state, event, performance.now()).resync) {
       connection.resync();     // 시계가 뒤로 갔다: 시뮬레이터가 초기화됐다
     }
-    if (event.type !== 'CLOCK') {
+    if (event.type !== 'CLOCK' && event.type !== 'KPI') {
       panel.refreshSoon();   // 열린 패널의 값은 다시 조회해서 맞춘다(여기서 계산하지 않는다)
     }
   },
@@ -67,6 +69,7 @@ function frame(realNow: number): void {
   view.render(state, now, realNow);
   topBar.update(state, now);
   logView.update(state);
+  kpiBoard.update(state, now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -82,6 +85,7 @@ Object.assign(window, {
       speed: state.clock.speed,
       line: state.line.status,
       producedTotal: state.producedTotal,
+      kpi: state.kpi,
       suspects: [...state.suspects.keys()].sort(),
       scene: view.describe(),
     }),
