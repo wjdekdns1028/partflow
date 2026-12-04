@@ -14,5 +14,7 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long> {
     @Query("select i from Inventory i where i.itemId = :itemId")
     Optional<Inventory> findByItemIdForUpdate(@Param("itemId") Long itemId);
 
+    Optional<Inventory> findByItemId(Long itemId);
+
     boolean existsByItemId(Long itemId);
 }

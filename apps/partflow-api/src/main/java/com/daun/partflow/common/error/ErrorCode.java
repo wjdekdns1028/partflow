@@ -21,6 +21,7 @@ public enum ErrorCode {
     ITEM_INACTIVE(HttpStatus.CONFLICT, "비활성 품목은 쓸 수 없습니다"),
     ITEM_NOT_ORDERABLE(HttpStatus.CONFLICT, "발주할 수 없는 품목입니다"),
     IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "같은 번호로 이미 처리된 요청과 내용이 다릅니다"),
+    LOCK_CONFLICT(HttpStatus.SERVICE_UNAVAILABLE, "다른 요청과 겹쳤습니다. 잠시 뒤 다시 시도하세요"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다");
 
     private final HttpStatus status;

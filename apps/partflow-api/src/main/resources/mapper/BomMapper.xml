@@ -38,6 +38,15 @@
         ORDER BY t.lvl, i.item_code, t.option_code
     </select>
 
+    <!-- 메모리 전개(8.2 비교용): 조건에 맞는 BOM 행을 전부 읽는다. 트리는 애플리케이션이 만든다. -->
+    <select id="findApplicableEdges" resultType="com.daun.partflow.bom.infra.BomEdgeRow">
+        SELECT b.id AS bomId, b.parent_item_id AS parentItemId, b.child_item_id AS childItemId, b.qty_per AS qtyPer,
+               b.option_code AS optionCode, i.item_code AS itemCode, i.name AS name, i.item_type AS itemType
+        FROM bom b
+        JOIN item i ON i.id = b.child_item_id
+        WHERE <include refid="applicable"/>
+    </select>
+
     <!--
       역전개(FR-BOM-05). 이 품목을 자식으로 가진 행에서 시작해 부모를 자식으로 삼아 한 단계씩 올라간다.
       total_qty는 그 상위 품목 1개에 이 품목이 몇 개 들어가는지(경로 기준).

@@ -9,3 +9,7 @@ spring:
     url: ${DATAGEN_DB_URL:jdbc:mysql://localhost:3306/partflow}
     username: ${DATAGEN_DB_USER:partflow}
     password: ${DATAGEN_DB_PASSWORD:}
+
+logging:
+  level:
+    root: WARN
