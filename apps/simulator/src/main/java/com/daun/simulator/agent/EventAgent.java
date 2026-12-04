@@ -205,6 +205,10 @@ public class EventAgent implements Agent {
                     result.errorCode(), result.errorMessage()));
         }
         world.mark(at, SUPPLIER_RECALL_NOTICE, lot);
+        if (result.ok()) {
+            SimWorld.LotInfo info = world.lot(lot);
+            world.issue(at, lot, info == null ? null : info.itemCode());
+        }
         return new Injected(SUPPLIER_RECALL_NOTICE, supplierCode, lot, at);
     }
 }

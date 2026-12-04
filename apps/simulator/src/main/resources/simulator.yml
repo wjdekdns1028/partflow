@@ -15,6 +15,27 @@ sim:
   reset-on-start: true            # 켜질 때 부품다있소와 함께 초기화한다(FR-SIM-05). 로컬 DB의 업무 데이터가 지워진다
   loop-enabled: true              # false면 스텝을 자동으로 돌리지 않는다(테스트가 직접 스텝을 실행할 때)
   allowed-origins: ${SIM_ALLOWED_ORIGINS:http://localhost:5173}   # 3D 월드. 제어 API의 CORS를 여기에만 연다
+  mode: PARTFLOW                  # PARTFLOW(부품다있소가 MRP로 발주) · BASELINE(담당자가 주 1회 고정 발주, 10.1)
+  # days: 30                      # 주면 시작 시각 + 이 날수에서 멈춘다(헤드리스 실행, FR-KPI-04)
+  baseline:                       # 기준 방식의 가정(10.1)
+    order-factor: 1.1             # 정기 발주량 = 지난주 사용량 × 이 배수
+    root-item: V-DA1              # 완성차 품목(대당 소요량을 BOM 정전개로 구한다)
+    first-daily-std: 10.5         # 첫 발주가 가정하는 하루 생산: 14대, STD:PRM = 3:1
+    first-daily-prm: 3.5
+    need-by-hours: 72             # 정기 발주의 needBy = 발주 시각 + 72시간
+  economics:                      # 가상 경제 값(10.3). 금액은 원
+    std-price: 32000000
+    prm-price: 39000000
+    std-contribution: 4500000
+    prm-contribution: 6000000
+    line-stop-loss-per-hour: 3000000
+    holding-rate: 0.20            # 연
+    urgent-order-cost: 800000
+    recall-cost-per-vehicle: 1200000
+    unit-prices: { P-FRM: 150000, P-FAB: 80000, P-LEA: 250000, P-PNL: 120000, P-MTR: 60000, P-TIR: 150000, P-BLT: 200 }
+  report:
+    dir: ${SIM_REPORT_DIR:}       # 주면 실행이 끝날 때 {이름}-{seed}.json으로 저장하고, 비교할 때 여기서 먼저 찾는다
+    commit: ${SIM_REPORT_COMMIT:} # 리포트에 적을 커밋 번호
   partflow:
     base-url: ${SIM_PARTFLOW_BASE_URL:http://localhost:8080}
     timeout-ms: 30000             # 정각의 시계 호출은 MRP가 끝난 뒤에 응답한다

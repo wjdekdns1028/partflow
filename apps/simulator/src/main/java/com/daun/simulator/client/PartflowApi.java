@@ -9,7 +9,12 @@ import com.daun.simulator.client.PartflowDtos.GoodsReceipt;
 import com.daun.simulator.client.PartflowDtos.LineStatus;
 import com.daun.simulator.client.PartflowDtos.Plan;
 import com.daun.simulator.client.PartflowDtos.PurchaseOrder;
+import com.daun.simulator.client.PartflowDtos.BomNode;
+import com.daun.simulator.client.PartflowDtos.Kpi;
+import com.daun.simulator.client.PartflowDtos.Stock;
 import com.daun.simulator.client.PartflowDtos.Suspect;
+import com.daun.simulator.client.PartflowDtos.TraceRange;
+import com.daun.simulator.client.PartflowDtos.Usage;
 import com.daun.simulator.client.PartflowDtos.Vehicle;
 
 /**
@@ -57,6 +62,31 @@ public interface PartflowApi {
 
     /** POST /api/quality-issues (품질 담당자, 협력사 불량 통보). */
     ApiResult<Void> registerIssue(LocalDateTime at, String lotNo, String source, String description);
+
+    /** GET /api/inventory. 품목별 현재고(평균 재고 금액 계산용). 조회라서 X-Sim-Time을 붙이지 않는다. */
+    ApiResult<List<Stock>> inventory();
+
+    /** POST /api/sim/kpi (FR-KPI-12). */
+    ApiResult<Void> kpi(LocalDateTime at, Kpi kpi);
+
+    /** GET /api/recalls의 대상 차량 수(LOT 추적으로 찾은 리콜 범위). */
+    ApiResult<Long> recallCount();
+
+    /** GET /api/trace/items/{itemCode}/vehicles (FR-KPI-02). LOT 기록이 없다고 가정한 리콜 범위를 구할 때 쓴다. */
+    ApiResult<TraceRange> vehiclesByItem(String itemCode, LocalDateTime from, LocalDateTime to);
+
+    /** GET /api/inventory/usage (FR-KPI-01). from 이상 to 미만의 품목별 출고 합계. */
+    ApiResult<List<Usage>> usage(LocalDateTime from, LocalDateTime to);
+
+    /** GET /api/boms/{itemCode}/explode?spec= (대당 소요량). */
+    ApiResult<BomNode> explode(String itemCode, String specCode);
+
+    /** POST /api/purchase-orders (수동 발주, FR-PO-03). CREATED로 만들어진다. */
+    ApiResult<PurchaseOrder> createOrder(LocalDateTime at, String itemCode, int qty, LocalDateTime needBy,
+            boolean urgent);
+
+    /** POST /api/purchase-orders/{poNo}/send (FR-PO-04). */
+    ApiResult<PurchaseOrder> sendOrder(LocalDateTime at, String poNo);
 
     /** POST /api/suppliers/{code}/notices (공급 중단·재개). */
     ApiResult<Void> notice(LocalDateTime at, String supplierCode, String type, LocalDateTime fromAt,

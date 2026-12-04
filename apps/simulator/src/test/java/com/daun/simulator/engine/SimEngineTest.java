@@ -21,7 +21,7 @@ class SimEngineTest {
     private final List<String> log = api.calls;
 
     private SimEngine engine(SimProperties properties, Agent... agents) {
-        return new SimEngine(properties, api, new SimWorld(properties), List.of(agents));
+        return new SimEngine(properties, api, new SimWorld(properties, TestProps.measure()), List.of(agents));
     }
 
     private Task named(String name) {

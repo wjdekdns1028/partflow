@@ -3,6 +3,7 @@ package com.daun.simulator.agent;
 import java.time.LocalDateTime;
 import java.util.Random;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
@@ -12,6 +13,7 @@ import com.daun.simulator.config.SimProperties;
 import com.daun.simulator.engine.Agent;
 import com.daun.simulator.engine.SimContext;
 import com.daun.simulator.engine.SimStats;
+import com.daun.simulator.engine.SimWorld;
 
 /**
  * 딜러(FR-SIM-10): 매일 00:00에 주문(생산계획)을 넣는다. STD 9~12대, PRM 3~5대, 납기는 다다음 날 22:00.
@@ -21,12 +23,22 @@ import com.daun.simulator.engine.SimStats;
 @Order(1)
 public class DealerAgent implements Agent {
 
+    public static final String MARK_ORDER = "DEALER_ORDER";
     static final String RANDOM = "dealer";
 
     private final SimProperties.Dealer dealer;
 
-    public DealerAgent(SimProperties properties) {
+    private final SimWorld world;
+
+    @Autowired
+    public DealerAgent(SimProperties properties, SimWorld world) {
         this.dealer = properties.dealer();
+        this.world = world;
+    }
+
+    /** 세계 상태 없이(단위 테스트). 주문만 넣고 기록은 남기지 않는다. */
+    public DealerAgent(SimProperties properties) {
+        this(properties, null);
     }
 
     @Override
@@ -64,6 +76,10 @@ public class DealerAgent implements Agent {
             return;
         }
         context.stats().inc(SimStats.PLANS);
+        if (world != null && result.body() != null) {
+            world.kpi().planCreated(result.body().planNo(), qty, dueAt);
+            world.mark(at, MARK_ORDER, "%s %d대 납기 %s".formatted(specCode, qty, dueAt));
+        }
         context.stats().add(SimStats.PLANNED_VEHICLES, qty);
     }
 

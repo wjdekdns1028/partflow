@@ -25,7 +25,12 @@ import com.daun.simulator.client.PartflowDtos.LineStatus;
 import com.daun.simulator.client.PartflowDtos.Page;
 import com.daun.simulator.client.PartflowDtos.Plan;
 import com.daun.simulator.client.PartflowDtos.PurchaseOrder;
+import com.daun.simulator.client.PartflowDtos.BomNode;
+import com.daun.simulator.client.PartflowDtos.Kpi;
+import com.daun.simulator.client.PartflowDtos.Stock;
 import com.daun.simulator.client.PartflowDtos.Suspect;
+import com.daun.simulator.client.PartflowDtos.TraceRange;
+import com.daun.simulator.client.PartflowDtos.Usage;
 import com.daun.simulator.client.PartflowDtos.Vehicle;
 import com.daun.simulator.config.SimProperties;
 import com.fasterxml.jackson.databind.JavaType;
@@ -154,6 +159,62 @@ public class HttpPartflowApi implements PartflowApi {
                 body("type", type, "fromAt", fromAt, "toAt", toAt, "message", message), null);
     }
 
+    @Override
+    public ApiResult<List<Stock>> inventory() {
+        JavaType pageType = objectMapper.getTypeFactory().constructParametricType(Page.class, Stock.class);
+        ApiResult<Page<Stock>> result = call(HttpMethod.GET, "/api/inventory?page=0&size=" + PAGE_SIZE, null, null,
+                pageType);
+        return result.ok() ? ApiResult.ok(result.status(), result.body().content())
+                : ApiResult.failed(result.status(), result.errorCode(), result.errorMessage());
+    }
+
+    @Override
+    public ApiResult<Void> kpi(LocalDateTime at, Kpi kpi) {
+        return call(HttpMethod.POST, "/api/sim/kpi", at, kpi, null);
+    }
+
+    @Override
+    public ApiResult<Long> recallCount() {
+        JavaType pageType = objectMapper.getTypeFactory().constructParametricType(Page.class, Object.class);
+        ApiResult<Page<Object>> result = call(HttpMethod.GET, "/api/recalls?page=0&size=1", null, null, pageType);
+        return result.ok() ? ApiResult.ok(result.status(), result.body().totalElements())
+                : ApiResult.failed(result.status(), result.errorCode(), result.errorMessage());
+    }
+
+    @Override
+    public ApiResult<TraceRange> vehiclesByItem(String itemCode, LocalDateTime from, LocalDateTime to) {
+        return call(HttpMethod.GET, "/api/trace/items/" + itemCode + "/vehicles?from=" + iso(from) + "&to=" + iso(to),
+                null, null, type(TraceRange.class));
+    }
+
+    @Override
+    public ApiResult<List<Usage>> usage(LocalDateTime from, LocalDateTime to) {
+        return call(HttpMethod.GET, "/api/inventory/usage?from=" + iso(from) + "&to=" + iso(to), null, null,
+                objectMapper.getTypeFactory().constructCollectionType(List.class, Usage.class));
+    }
+
+    @Override
+    public ApiResult<BomNode> explode(String itemCode, String specCode) {
+        return call(HttpMethod.GET, "/api/boms/" + itemCode + "/explode?spec=" + specCode, null, null,
+                type(BomNode.class));
+    }
+
+    @Override
+    public ApiResult<PurchaseOrder> createOrder(LocalDateTime at, String itemCode, int qty, LocalDateTime needBy,
+            boolean urgent) {
+        return call(HttpMethod.POST, "/api/purchase-orders", at,
+                body("itemCode", itemCode, "qty", qty, "needBy", needBy, "urgent", urgent), type(PurchaseOrder.class));
+    }
+
+    @Override
+    public ApiResult<PurchaseOrder> sendOrder(LocalDateTime at, String poNo) {
+        return call(HttpMethod.POST, "/api/purchase-orders/" + poNo + "/send", at, null, type(PurchaseOrder.class));
+    }
+
+    private static String iso(LocalDateTime time) {
+        return time.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+    }
+
     private JavaType type(Class<?> type) {
         return objectMapper.constructType(type);
     }
@@ -208,7 +269,7 @@ public class HttpPartflowApi implements PartflowApi {
             }
             if (status >= 400) {
                 ErrorBody error = parseError(bytes);
-                return ApiResult.<T>failed(status, error.code(), error.message());
+                return ApiResult.<T>failed(status, error.code(), error.message(), error.details());
             }
             T parsed = type == null || bytes.length == 0 ? null : objectMapper.readValue(bytes, type);
             return ApiResult.ok(status, parsed);
@@ -219,7 +280,7 @@ public class HttpPartflowApi implements PartflowApi {
         try {
             return objectMapper.readValue(bytes, ErrorBody.class);
         } catch (IOException e) {
-            return new ErrorBody(null, new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+            return new ErrorBody(null, new String(bytes, java.nio.charset.StandardCharsets.UTF_8), null);
         }
     }
 

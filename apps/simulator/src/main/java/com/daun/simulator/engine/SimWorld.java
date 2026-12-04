@@ -10,7 +10,9 @@ import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
+import com.daun.simulator.config.MeasureProperties;
 import com.daun.simulator.config.SimProperties;
+import com.daun.simulator.kpi.KpiLedger;
 
 /** 시뮬레이터가 기억하는 세계의 상태. 초기화하면 전부 지운다. 엔진의 잠금 안에서만 읽고 쓴다. */
 @Component
@@ -88,10 +90,13 @@ public class SimWorld {
         private final String supplierCode;
         private final String poNo;
         private final int qty;
+        private final String itemCode;
         private LocalDateTime eta;
         private Integer failQty;
 
-        public Transit(String deliveryNo, String supplierCode, String poNo, int qty, LocalDateTime eta) {
+        public Transit(String deliveryNo, String supplierCode, String poNo, String itemCode, int qty,
+                LocalDateTime eta) {
+            this.itemCode = itemCode;
             this.deliveryNo = deliveryNo;
             this.supplierCode = supplierCode;
             this.poNo = poNo;
@@ -115,6 +120,11 @@ public class SimWorld {
             return qty;
         }
 
+        /** 납품 응답에서 받은 품목 코드(모르면 null). */
+        public String itemCode() {
+            return itemCode;
+        }
+
         public LocalDateTime eta() {
             return eta;
         }
@@ -132,6 +142,19 @@ public class SimWorld {
         }
     }
 
+    /** 입고된 LOT의 품목과 입고 시각. LOT 기록이 없다고 가정한 리콜 범위(FR-KPI-01d)를 구할 때 쓴다. */
+    public record LotInfo(String itemCode, LocalDateTime receivedAt) {
+    }
+
+    /** 등록된 품질 이슈. itemCode는 모르면 null이다. */
+    public record Issue(String lotNo, String itemCode, LocalDateTime at) {
+    }
+
+    /** 라인이 부품 부족으로 멈췄을 때 불리는 쪽(BASELINE의 긴급 발주). */
+    public interface ShortageListener {
+        void onShortage(SimContext context, LocalDateTime at, List<String> itemCodes);
+    }
+
     /** 흐름에서 눈여겨볼 순간(라인 정지, 숨은 불량 LOT 입고, 클레임, 이슈 등록 등). 테스트와 로그가 본다. */
     public record Mark(LocalDateTime at, String type, String detail) {
     }
@@ -142,9 +165,59 @@ public class SimWorld {
     private final Set<String> defectLots = new HashSet<>();
     private final List<Mark> marks = new ArrayList<>();
 
-    public SimWorld(SimProperties properties) {
+    private final MeasureProperties measure;
+    private final Map<String, LotInfo> lots = new LinkedHashMap<>();
+    private final List<Issue> issues = new ArrayList<>();
+    /** 긴급 발주가 오는 중인 품목 → 발주 번호(아직 번호를 못 받았으면 빈 문자열). */
+    private final Map<String, String> urgentInFlight = new LinkedHashMap<>();
+    private KpiLedger kpi;
+    private ShortageListener shortageListener;
+
+    public SimWorld(SimProperties properties, MeasureProperties measure) {
         this.properties = properties;
+        this.measure = measure;
         clear();
+    }
+
+    public MeasureProperties measure() {
+        return measure;
+    }
+
+    /** KPI 장부. 초기화할 때마다 새로 만든다. */
+    public KpiLedger kpi() {
+        return kpi;
+    }
+
+    public void lotReceived(String lotNo, String itemCode, LocalDateTime at) {
+        lots.put(lotNo, new LotInfo(itemCode, at));
+    }
+
+    /** 입고를 본 적 없는 LOT(초기 재고)은 null. */
+    public LotInfo lot(String lotNo) {
+        return lots.get(lotNo);
+    }
+
+    public void issue(LocalDateTime at, String lotNo, String itemCode) {
+        issues.add(new Issue(lotNo, itemCode, at));
+    }
+
+    public List<Issue> issues() {
+        return issues;
+    }
+
+    public Map<String, String> urgentInFlight() {
+        return urgentInFlight;
+    }
+
+    public void shortageListener(ShortageListener listener) {
+        this.shortageListener = listener;
+    }
+
+    /** 라인이 부품 부족으로 생산을 못 했다(매 시도마다 불린다). */
+    public void shortage(SimContext context, LocalDateTime at, List<String> itemCodes) {
+        if (shortageListener != null && !itemCodes.isEmpty()) {
+            shortageListener.onShortage(context, at, itemCodes);
+        }
     }
 
     public Map<String, SupplierState> suppliers() {
@@ -187,6 +260,12 @@ public class SimWorld {
         inTransit.clear();
         defectLots.clear();
         marks.clear();
+        lots.clear();
+        issues.clear();
+        urgentInFlight.clear();
+        shortageListener = null;
+        kpi = new KpiLedger(measure.economics(), properties.line(), properties.dealer().stdSpec(),
+                properties.dealer().prmSpec(), properties.startTime());
         suppliers.clear();
         properties.suppliers().forEach((code, profile) -> suppliers.put(code, new SupplierState(code, profile)));
     }

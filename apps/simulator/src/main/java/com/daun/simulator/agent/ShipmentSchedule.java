@@ -24,6 +24,11 @@ public final class ShipmentSchedule {
         return ackAt.plusHours(prepHours).plusHours(delayHours);
     }
 
+    /** 긴급 발주의 준비 시간: 절반(올림). */
+    public static int urgentPrepHours(int prepHours) {
+        return (prepHours + 1) / 2;
+    }
+
     /** 보충 납품의 출하 시각 = 잔량을 발견한 시각 + 준비 시간의 절반. */
     public static LocalDateTime refillAt(LocalDateTime foundAt, int prepHours) {
         return foundAt.plusMinutes(prepHours * 30L);

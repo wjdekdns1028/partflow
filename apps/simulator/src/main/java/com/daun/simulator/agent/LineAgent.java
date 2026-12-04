@@ -49,8 +49,10 @@ public class LineAgent implements Agent {
         int minutes = line.taktMinutes();
         if (result.ok()) {
             context.stats().inc(SimStats.PRODUCED);
+            world.kpi().produced(at, result.body().specCode(), result.body().planNo());
             if (starved) {
                 starved = false;
+                world.kpi().lineResumed(at);
                 context.stats().inc(SimStats.LINE_RESUMES);
                 world.mark(at, MARK_RESUMED, result.body().vin());
             }
@@ -58,9 +60,11 @@ public class LineAgent implements Agent {
         } else if (result.hasError("INSUFFICIENT_STOCK")) {
             if (!starved) {
                 starved = true;
+                world.kpi().lineStopped(at);
                 context.stats().inc(SimStats.LINE_STOPS);
                 world.mark(at, MARK_STOPPED, result.errorMessage());
             }
+            world.shortage(context, at, result.missingItems());
             minutes = line.retryMinutes();
         } else if (!result.hasError("NO_OPEN_PLAN")) {
             context.error("차 생산", result);
