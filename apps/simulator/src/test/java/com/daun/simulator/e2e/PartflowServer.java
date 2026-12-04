@@ -26,6 +26,7 @@ public final class PartflowServer {
     /** 부품다있소가 발행한 도메인 이벤트(커밋 전후와 무관하게 발행 시점에 기록). */
     public final List<Object> events = new CopyOnWriteArrayList<>();
 
+    private final MySQLContainer<?> mysql;
     private final ConfigurableApplicationContext context;
     private final String baseUrl;
     private final RestClient http;
@@ -33,15 +34,25 @@ public final class PartflowServer {
     /** 완주 테스트 세 개가 함께 쓴다. MySQL과 부품다있소는 한 번만 뜬다. */
     public static synchronized PartflowServer shared() {
         if (shared == null) {
-            shared = new PartflowServer();
+            shared = new PartflowServer(true, false);
         }
         return shared;
     }
 
+    /**
+     * 따로 쓰는 부품다있소와 MySQL을 하나 더 띄운다. 다 쓰면 close()로 내린다.
+     *
+     * @param mrpEnabled false면 시계가 MRP를 부르지 않는다(BASELINE 모드, 요구사항 10.1)
+     * @param quiet      true면 경고 이상만 로그에 남긴다(비교 실행은 수십만 건을 호출한다)
+     */
+    public static PartflowServer start(boolean mrpEnabled, boolean quiet) {
+        return new PartflowServer(mrpEnabled, quiet);
+    }
+
     @SuppressWarnings("resource")
-    private PartflowServer() {
-        MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
-        mysql.start();      // JVM이 끝날 때 Testcontainers가 지운다
+    private PartflowServer(boolean mrpEnabled, boolean quiet) {
+        this.mysql = new MySQLContainer<>("mysql:8.0");
+        mysql.start();      // 닫지 않아도 JVM이 끝날 때 Testcontainers가 지운다
         ApplicationListener<PayloadApplicationEvent<?>> collector = event -> events.add(event.getPayload());
         this.context = new SpringApplicationBuilder(PartflowApplication.class)
                 .listeners(collector)
@@ -55,11 +66,18 @@ public final class PartflowServer {
                         "--spring.datasource.password=" + mysql.getPassword(),
                         // 가상 ERP 없이 돈다. Outbox는 쌓이기만 한다.
                         "--partflow.erp.relay.enabled=false",
+                        "--partflow.mrp.enabled=" + mrpEnabled,
+                        "--logging.level.root=" + (quiet ? "WARN" : "INFO"),
                         "--spring.main.banner-mode=off",
                         "--spring.jmx.enabled=false");
         int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
         this.baseUrl = "http://localhost:" + port;
         this.http = RestClient.builder().baseUrl(baseUrl).build();
+    }
+
+    public void close() {
+        context.close();
+        mysql.stop();
     }
 
     public String baseUrl() {
