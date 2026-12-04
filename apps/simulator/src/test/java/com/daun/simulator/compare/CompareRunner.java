@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,7 +91,9 @@ public final class CompareRunner {
             Path source = out.resolve("BASELINE-42.json");
             if (Files.isRegularFile(source)) {
                 Files.createDirectories(Path.of(bundle));
-                Files.copy(source, Path.of(bundle).resolve("BASELINE-42.json"), StandardCopyOption.REPLACE_EXISTING);
+                // 사람이 읽을 파일이 아니라 줄바꿈 없이 넣는다(크기가 절반쯤 된다)
+                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                mapper.writeValue(Path.of(bundle).resolve("BASELINE-42.json").toFile(), mapper.readTree(source.toFile()));
                 System.out.println("동봉: " + Path.of(bundle).resolve("BASELINE-42.json").toAbsolutePath());
             }
         }
