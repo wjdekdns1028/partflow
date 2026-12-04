@@ -28,6 +28,23 @@
         LIMIT #{limit}
     </select>
 
+    <!-- 기간 기준 추적(FR-KPI-02): 생산 시각으로 차를 먼저 좁히고, 그 차에 이 품목이 들어갔는지 본다. -->
+    <select id="findVinsByItemBetween" resultType="string">
+        SELECT v.vin
+        FROM vehicle v
+        WHERE v.produced_at BETWEEN #{from} AND #{to}
+          AND EXISTS (SELECT 1 FROM lot_consumption lc WHERE lc.vehicle_id = v.id AND lc.item_id = #{itemId})
+        ORDER BY v.produced_at, v.id
+        LIMIT #{limit}
+    </select>
+
+    <select id="countVehiclesByItemBetween" resultType="long">
+        SELECT COUNT(*)
+        FROM vehicle v
+        WHERE v.produced_at BETWEEN #{from} AND #{to}
+          AND EXISTS (SELECT 1 FROM lot_consumption lc WHERE lc.vehicle_id = v.id AND lc.item_id = #{itemId})
+    </select>
+
     <!-- 역방향 추적(FR-TRC-02): 품목·LOT·협력사·입고일·수량 -->
     <select id="findLotsByVehicle" resultType="com.daun.partflow.trace.infra.TraceMapper$LotRow">
         SELECT i.item_code AS itemCode, i.name AS itemName, l.lot_no AS lotNo, s.supplier_code AS supplierCode,

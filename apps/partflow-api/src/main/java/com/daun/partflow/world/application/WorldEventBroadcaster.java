@@ -23,6 +23,7 @@ import com.daun.partflow.purchase.domain.SupplierNoticeEvent;
 import com.daun.partflow.purchase.domain.TruckDepartedEvent;
 import com.daun.partflow.quality.domain.QualityEvents;
 import com.daun.partflow.receiving.domain.GoodsReceivedEvent;
+import com.daun.partflow.world.api.KpiRequest;
 import com.daun.partflow.world.domain.WorldEvent;
 
 /**
@@ -168,6 +169,18 @@ public class WorldEventBroadcaster {
                 "eventType", event.eventType(),
                 "retryCount", event.retryCount(),
                 "lastError", event.lastError()));
+    }
+
+    /** 실적(FR-KPI-12). 트랜잭션 없이 받은 값을 바로 방송한다. */
+    public void kpi(KpiRequest kpi) {
+        broadcast("KPI", payload(
+                "mode", kpi.mode(),
+                "seed", kpi.seed(),
+                "revenue", kpi.revenue(),
+                "lineStopHours", kpi.lineStopHours(),
+                "avgInventoryValue", kpi.avgInventoryValue(),
+                "recallCount", kpi.recallCount(),
+                "profit", kpi.profit()));
     }
 
     private void broadcast(String type, Map<String, Object> payload) {

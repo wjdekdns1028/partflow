@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * 요구사항 6.5: 이벤트마다 payload의 필드가 표와 같은지 확인한다(ERP 두 종은 WorldErpEventTest, KPI는 M9).
+ * 요구사항 6.5: 이벤트마다 payload의 필드가 표와 같은지 확인한다(ERP 두 종은 WorldErpEventTest).
  * 모두 실제 API를 불러 이벤트를 일으키고, STOMP 클라이언트가 받은 JSON을 본다.
  */
 class WorldEventPayloadTest extends WorldIntegrationTest {
@@ -30,6 +30,25 @@ class WorldEventPayloadTest extends WorldIntegrationTest {
         assertThat(fields(payload)).containsExactly("simTime", "speed");
         assertThat(payload.get("simTime").asText()).isEqualTo("2026-12-01T07:00:00");
         assertThat(payload.get("speed").asInt()).isEqualTo(5);
+    }
+
+    @Test
+    void KPI() throws Exception {
+        mvc.perform(post("/api/sim/kpi").contentType(MediaType.APPLICATION_JSON).content("""
+                {"mode":"PARTFLOW","seed":42,"revenue":640000000,"lineStopHours":1.5,
+                 "avgInventoryValue":51000000,"recallCount":3,"profit":88000000}
+                """)).andExpect(status().isNoContent());
+
+        JsonNode payload = only("KPI").get("payload");
+        assertThat(fields(payload)).containsExactly("mode", "seed", "revenue", "lineStopHours", "avgInventoryValue",
+                "recallCount", "profit");
+        assertThat(payload.get("mode").asText()).isEqualTo("PARTFLOW");
+        assertThat(payload.get("seed").asInt()).isEqualTo(42);
+        assertThat(payload.get("revenue").asLong()).isEqualTo(640_000_000L);
+        assertThat(payload.get("lineStopHours").asDouble()).isEqualTo(1.5);
+        assertThat(payload.get("avgInventoryValue").asLong()).isEqualTo(51_000_000L);
+        assertThat(payload.get("recallCount").asInt()).isEqualTo(3);
+        assertThat(payload.get("profit").asLong()).isEqualTo(88_000_000L);
     }
 
     @Test

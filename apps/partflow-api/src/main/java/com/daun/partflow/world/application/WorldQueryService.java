@@ -46,10 +46,12 @@ public class WorldQueryService {
     private final LineStatusRepository lineStatusRepository;
     private final BusinessClock businessClock;
     private final ServiceClaimService serviceClaimService;
+    private final KpiBoard kpiBoard;
 
     public WorldQueryService(WorldMapper worldMapper, BomMapper bomMapper, SpecRepository specRepository,
             SupplierRepository supplierRepository, LineStatusRepository lineStatusRepository,
-            BusinessClock businessClock, ServiceClaimService serviceClaimService) {
+            BusinessClock businessClock, ServiceClaimService serviceClaimService, KpiBoard kpiBoard) {
+        this.kpiBoard = kpiBoard;
         this.serviceClaimService = serviceClaimService;
         this.worldMapper = worldMapper;
         this.bomMapper = bomMapper;
@@ -72,7 +74,8 @@ public class WorldQueryService {
                 // 의심 LOT 조회(GET /api/quality/suspects)와 같은 로직을 쓴다. 기준이 둘로 갈리지 않게.
                 serviceClaimService.suspects().stream()
                         .map(s -> new SnapshotResponse.Suspect(s.lotNo(), s.supplierCode(), s.claimCount()))
-                        .toList());
+                        .toList(),
+                kpiBoard.last());
     }
 
     public FactoryResponse factory() {
