@@ -4,6 +4,8 @@ WORKDIR /workspace
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
 COPY apps apps
+# settings.gradle.kts가 tools/datagen도 포함하므로 함께 복사한다(빌드하지는 않는다).
+COPY tools tools
 RUN ./gradlew :apps:partflow-api:bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre

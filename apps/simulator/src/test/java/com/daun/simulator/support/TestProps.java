@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.daun.simulator.config.MeasureProperties;
 import com.daun.simulator.config.SimProperties;
 
 /** 단위 테스트용 설정. 값은 simulator.yml의 기본값과 같다. */
@@ -13,6 +14,26 @@ public final class TestProps {
     public static final LocalDateTime START = LocalDateTime.parse("2026-12-01T06:00:00");
 
     private TestProps() {
+    }
+
+    /** 효과 측정 설정의 기본값(simulator.yml과 같다). */
+    public static MeasureProperties measure() {
+        return measure(MeasureProperties.Mode.PARTFLOW, 1.1);
+    }
+
+    public static MeasureProperties measure(MeasureProperties.Mode mode, double orderFactor) {
+        Map<String, Long> prices = new LinkedHashMap<>();
+        prices.put("P-FRM", 150_000L);
+        prices.put("P-FAB", 80_000L);
+        prices.put("P-LEA", 250_000L);
+        prices.put("P-PNL", 120_000L);
+        prices.put("P-MTR", 60_000L);
+        prices.put("P-TIR", 150_000L);
+        prices.put("P-BLT", 200L);
+        return new MeasureProperties(mode, null, new MeasureProperties.Baseline(orderFactor, "V-DA1", 10.5, 3.5, 72),
+                new MeasureProperties.Economics(32_000_000L, 39_000_000L, 4_500_000L, 6_000_000L, 3_000_000L, 0.20,
+                        800_000L, 1_200_000L, prices),
+                new MeasureProperties.Report(null, null));
     }
 
     public static SimProperties defaults() {

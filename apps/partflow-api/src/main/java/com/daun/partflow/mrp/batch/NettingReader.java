@@ -1,5 +1,6 @@
 package com.daun.partflow.mrp.batch;
 
+import com.daun.partflow.mrp.application.MrpProperties;
 import com.daun.partflow.mrp.infra.MrpMapper;
 import com.daun.partflow.mrp.infra.MrpRows.NettingInput;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -23,11 +24,11 @@ public class NettingReader extends AbstractPagingItemReader<NettingInput> {
     private final Long runId;
 
     public NettingReader(MrpMapper mrpMapper,
-            @Value("#{jobParameters['" + MrpJobParams.RUN_ID + "']}") Long runId) {
+            @Value("#{jobParameters['" + MrpJobParams.RUN_ID + "']}") Long runId, MrpProperties properties) {
         this.mrpMapper = mrpMapper;
         this.runId = runId;
         setName("nettingReader");
-        setPageSize(MrpJobConfig.CHUNK_SIZE);
+        setPageSize(properties.chunkSize());
     }
 
     @Override

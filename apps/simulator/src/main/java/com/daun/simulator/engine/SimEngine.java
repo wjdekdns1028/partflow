@@ -14,6 +14,7 @@ import com.daun.simulator.client.ApiResult;
 import com.daun.simulator.client.PartflowApi;
 import com.daun.simulator.client.PartflowDtos.ClockResult;
 import com.daun.simulator.client.PartflowUnavailableException;
+import com.daun.simulator.config.MeasureProperties;
 import com.daun.simulator.config.SimProperties;
 
 /**
@@ -121,8 +122,9 @@ public class SimEngine implements SimContext {
             }
             now = target;
             stats.inc(SimStats.STEPS);
-            if (properties.stopAt() != null && !now.isBefore(properties.stopAt())) {
-                pauseAtStop();
+            LocalDateTime stopAt = stopAt();
+            if (stopAt != null && !now.isBefore(stopAt)) {
+                pauseAtStop(stopAt);
             }
             return true;
         } finally {
@@ -150,9 +152,27 @@ public class SimEngine implements SimContext {
         }
     }
 
-    private void pauseAtStop() {
+    /** 멈출 가상 시각: sim.stop-at, 없으면 시작 시각 + sim.days. 둘 다 없으면 null. */
+    private LocalDateTime stopAt() {
+        if (properties.stopAt() != null) {
+            return properties.stopAt();
+        }
+        Integer days = world.measure().days();
+        return days == null ? null : properties.startTime().plusDays(days);
+    }
+
+    private void pauseAtStop(LocalDateTime stopAt) {
         speed = Speed.PAUSED;
-        stoppedReason = "sim.stop-at(%s)에 도달".formatted(properties.stopAt());
+        stoppedReason = "sim.stop-at(%s)에 도달".formatted(stopAt);
+        cursor = now;
+        for (Agent agent : agents) {
+            try {
+                agent.finished(this);
+            } catch (RuntimeException e) {
+                stats.inc(SimStats.ERRORS);
+                log.error("실행 마무리 실패: {}", agent.getClass().getSimpleName(), e);
+            }
+        }
         log.info("{}: 배속을 0으로 바꿉니다", stoppedReason);
         try {
             api.clock(now, 0);
@@ -217,6 +237,15 @@ public class SimEngine implements SimContext {
             return;
         }
         ClockResult body = result.body();
+        if (body != null && body.mrp() != null && world.measure().mode() == MeasureProperties.Mode.BASELINE) {
+            // FR-KPI-01a: 기준 방식인데 부품다있소가 MRP를 돌렸다. 두 방식이 섞인 결과를 내지 않도록 멈춘다.
+            stats.inc(SimStats.ERRORS);
+            speed = Speed.PAUSED;
+            stoppedReason = "BASELINE 모드인데 부품다있소가 MRP를 실행했습니다(%s). partflow.mrp.enabled=false로 띄우세요"
+                    .formatted(body.mrp().runNo());
+            log.error(stoppedReason);
+            return;
+        }
         if (body != null && body.mrp() != null && "FAILED".equals(body.mrp().status())) {
             // FR-SIM-02: 로그만 남기고 계속 간다. 다음 MRP가 이어서 계산한다.
             log.warn("MRP 실패: {} (가상 시각 {})", body.mrp().runNo(), body.simTime());

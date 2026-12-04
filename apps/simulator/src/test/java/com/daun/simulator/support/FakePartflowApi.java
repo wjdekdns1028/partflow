@@ -112,4 +112,79 @@ public class FakePartflowApi implements PartflowApi {
             LocalDateTime toAt, String message) {
         return record("notice " + at + " " + supplierCode + " " + type, null);
     }
+
+    // ---- 효과 측정(M9). 호출 기록(calls)에는 넣지 않고 따로 둔다: 기존 테스트가 calls의 순서를 본다.
+
+    /** KPI·발주 쪽 호출 기록. */
+    public final List<String> measureCalls = new ArrayList<>();
+    public List<com.daun.simulator.client.PartflowDtos.Stock> stock = List.of();
+    public List<com.daun.simulator.client.PartflowDtos.Usage> usageRows = List.of();
+    public long recalls;
+    public List<String> rangeVins = List.of();
+    public com.daun.simulator.client.PartflowDtos.BomNode bom;
+    private int poSeq;
+
+    private void up() {
+        if (down) {
+            throw new PartflowUnavailableException("연결 실패(가짜)", null);
+        }
+    }
+
+    @Override
+    public ApiResult<List<com.daun.simulator.client.PartflowDtos.Stock>> inventory() {
+        up();
+        return ApiResult.ok(200, stock);
+    }
+
+    @Override
+    public ApiResult<Void> kpi(LocalDateTime at, com.daun.simulator.client.PartflowDtos.Kpi kpi) {
+        up();
+        measureCalls.add("kpi " + at + " " + kpi.mode() + " revenue=" + kpi.revenue() + " recall=" + kpi.recallCount());
+        return ApiResult.ok(204, null);
+    }
+
+    @Override
+    public ApiResult<Long> recallCount() {
+        up();
+        return ApiResult.ok(200, recalls);
+    }
+
+    @Override
+    public ApiResult<com.daun.simulator.client.PartflowDtos.TraceRange> vehiclesByItem(String itemCode,
+            LocalDateTime from, LocalDateTime to) {
+        up();
+        measureCalls.add("range " + itemCode + " " + from + "~" + to);
+        return ApiResult.ok(200, new com.daun.simulator.client.PartflowDtos.TraceRange(itemCode, rangeVins.size(),
+                rangeVins));
+    }
+
+    @Override
+    public ApiResult<List<com.daun.simulator.client.PartflowDtos.Usage>> usage(LocalDateTime from, LocalDateTime to) {
+        up();
+        measureCalls.add("usage " + from + "~" + to);
+        return ApiResult.ok(200, usageRows);
+    }
+
+    @Override
+    public ApiResult<com.daun.simulator.client.PartflowDtos.BomNode> explode(String itemCode, String specCode) {
+        up();
+        return ApiResult.ok(200, bom);
+    }
+
+    @Override
+    public ApiResult<PurchaseOrder> createOrder(LocalDateTime at, String itemCode, int qty, LocalDateTime needBy,
+            boolean urgent) {
+        up();
+        String poNo = "PO-%03d".formatted(++poSeq);
+        measureCalls.add("order " + at + " " + itemCode + " " + qty + " needBy=" + needBy + (urgent ? " urgent" : ""));
+        return ApiResult.ok(201, new PurchaseOrder(poNo, "SUP", itemCode, qty, 0, qty, "CREATED", needBy, urgent,
+                urgent));
+    }
+
+    @Override
+    public ApiResult<PurchaseOrder> sendOrder(LocalDateTime at, String poNo) {
+        up();
+        measureCalls.add("send " + at + " " + poNo);
+        return ApiResult.ok(200, null);
+    }
 }

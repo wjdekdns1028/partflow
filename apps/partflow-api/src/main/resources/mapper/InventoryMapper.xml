@@ -14,6 +14,17 @@
         SELECT COUNT(*) FROM inventory
     </select>
 
+    <!-- 기간 사용량(FR-KPI-01). ISSUE의 qty는 음수라 부호를 바꾼다. idx_tx_item_time은 품목이 앞이라 기간만으로는 못 탄다(BUY 품목이 적어 문제 없다). -->
+    <select id="findUsage" resultType="com.daun.partflow.inventory.infra.InventoryMapper$UsageRow">
+        SELECT i.item_code AS itemCode, -SUM(t.qty) AS qty
+        FROM inventory_tx t
+        JOIN item i ON i.id = t.item_id
+        WHERE t.tx_type = 'ISSUE'
+          AND t.business_at &gt;= #{from} AND t.business_at &lt; #{to}
+        GROUP BY i.id, i.item_code
+        ORDER BY i.item_code
+    </select>
+
     <sql id="lotFilter">
         <where>
             <if test="itemId != null">l.item_id = #{itemId}</if>

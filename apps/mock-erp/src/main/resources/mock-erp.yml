@@ -19,3 +19,9 @@ management:
     web:
       exposure:
         include: health,info
+
+# 로그는 JSON(8.3). LOG_FORMAT을 비우면 사람이 읽는 형식으로 돌아간다.
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:logstash}

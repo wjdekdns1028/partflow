@@ -1,5 +1,6 @@
 package com.daun.partflow.mrp.batch;
 
+import com.daun.partflow.mrp.application.MrpProperties;
 import com.daun.partflow.mrp.infra.MrpMapper;
 import com.daun.partflow.mrp.infra.MrpRows.NettedRow;
 import com.daun.partflow.mrp.infra.MrpRows.NettingInput;
@@ -17,7 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
  * mrpJob(FR-MRP-05).
  * <ol>
  *   <li>grossRequirementStep: 계획 읽기·전개·총소요 집계</li>
- *   <li>nettingStep: 품목별 네팅(chunk 500) → mrp_result 저장</li>
+ *   <li>nettingStep: 품목별 네팅(chunk 크기는 partflow.mrp.chunk-size, 기본 500) → mrp_result 저장</li>
  *   <li>autoReleaseStep: 자동 발주</li>
  * </ol>
  */
@@ -25,7 +26,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 public class MrpJobConfig {
 
     public static final String JOB_NAME = "mrpJob";
-    public static final int CHUNK_SIZE = 500;
 
     @Bean
     public Job mrpJob(JobRepository jobRepository, Step grossRequirementStep, Step nettingStep,
@@ -48,9 +48,9 @@ public class MrpJobConfig {
     @Bean
     public Step nettingStep(JobRepository jobRepository, PlatformTransactionManager transactionManager,
             NettingReader nettingReader, NettingProcessor nettingProcessor,
-            ItemWriter<NettedRow> nettingWriter) {
+            ItemWriter<NettedRow> nettingWriter, MrpProperties properties) {
         return new StepBuilder("nettingStep", jobRepository)
-                .<NettingInput, NettedRow>chunk(CHUNK_SIZE, transactionManager)
+                .<NettingInput, NettedRow>chunk(properties.chunkSize(), transactionManager)
                 .reader(nettingReader)
                 .processor(nettingProcessor)
                 .writer(nettingWriter)

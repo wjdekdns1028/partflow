@@ -28,6 +28,11 @@ partflow:
     enabled: true                 # false면 시계 트리거 MRP를 하지 않는다(BASELINE 모드)
     auto-release: true            # 계산 뒤 발주를 자동으로 만들고 SENT로 보낸다
     horizon-hours: 72             # 기준 시각 + 이 시간 안에 납기가 오는 계획만 본다
+    chunk-size: 500               # 네팅 단계의 chunk 크기(8.2에서 100·500·1000 비교)
+  bom:
+    explode-strategy: recursive   # 정전개 방식: recursive(WITH RECURSIVE) · memory(전체 로드 후 메모리 트리, 8.2 비교용)
+  inventory:
+    lock-strategy: pessimistic    # 재고 락: pessimistic(SELECT … FOR UPDATE) · optimistic(버전 검사, 8.2 비교용. 충돌하면 503)
   # 본사 ERP 연계(FR-ERP-01~05). 시간 값은 모두 실제 시간이다.
   erp:
     base-url: ${PARTFLOW_ERP_BASE_URL:http://localhost:8082}
@@ -61,7 +66,22 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus    # /actuator/prometheus를 Prometheus가 긁는다(8.3)
+  metrics:
+    tags:
+      application: partflow-api
+    enable:
+      # Spring Batch가 같은 이름의 지표를 태그가 다르게 두 번 등록해 Prometheus가 거부한다(경고만 남는다). 쓰지 않으므로 끈다.
+      spring.batch.job.active: false
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true    # 대시보드에서 p95를 구할 수 있게 구간별로 센다
+
+# 로그는 JSON(8.3). LOG_FORMAT을 비우면 사람이 읽는 형식으로 돌아간다. traceId는 MDC에서 온다.
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:logstash}
 
 ---
 # local 프로필의 동작(비밀값 아님): 시뮬레이터용 시드(db/local)를 함께 읽는다.

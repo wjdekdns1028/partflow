@@ -17,6 +17,11 @@ public class SimExceptionHandler {
         return ResponseEntity.badRequest().body(SimErrorResponse.of("VALIDATION_FAILED", message));
     }
 
+    @ExceptionHandler(SimApiException.class)
+    public ResponseEntity<SimErrorResponse> api(SimApiException e) {
+        return ResponseEntity.status(e.status()).body(SimErrorResponse.of(e.code(), e.getMessage()));
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<SimErrorResponse> notReady(IllegalStateException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(SimErrorResponse.of("NOT_INITIALIZED", e.getMessage()));

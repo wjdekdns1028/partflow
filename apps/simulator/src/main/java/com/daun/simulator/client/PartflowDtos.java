@@ -32,7 +32,37 @@ public final class PartflowDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record PurchaseOrder(String poNo, String supplierCode, String itemCode, int qty, int receivedQty,
-            int shippableQty, String status, LocalDateTime needBy) {
+            int shippableQty, String status, LocalDateTime needBy, boolean urgent, boolean late) {
+
+        public PurchaseOrder(String poNo, String supplierCode, String itemCode, int qty, int receivedQty,
+                int shippableQty, String status, LocalDateTime needBy) {
+            this(poNo, supplierCode, itemCode, qty, receivedQty, shippableQty, status, needBy, false, false);
+        }
+    }
+
+    /** GET /api/inventory의 한 행. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Stock(String itemCode, int onHandQty) {
+    }
+
+    /** GET /api/inventory/usage의 한 행. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Usage(String itemCode, long qty) {
+    }
+
+    /** GET /api/trace/items/{itemCode}/vehicles. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record TraceRange(String itemCode, long count, List<String> vins) {
+    }
+
+    /** GET /api/boms/{itemCode}/explode의 노드. totalQty는 루트 1개 기준 누적 수량이다. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record BomNode(String itemCode, long totalQty, List<BomNode> children) {
+    }
+
+    /** POST /api/sim/kpi의 본문(FR-KPI-12). */
+    public record Kpi(String mode, long seed, long revenue, double lineStopHours, long avgInventoryValue,
+            int recallCount, long profit) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -57,10 +87,10 @@ public final class PartflowDtos {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Page<T>(List<T> content, int page, int totalPages) {
+    public record Page<T>(List<T> content, int page, int totalPages, long totalElements) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record ErrorBody(String code, String message) {
+    public record ErrorBody(String code, String message, java.util.Map<String, Object> details) {
     }
 }

@@ -28,9 +28,11 @@ public class BomQueryService {
     private final ItemRepository itemRepository;
     private final SpecRepository specRepository;
     private final BusinessClock businessClock;
+    private final BomProperties properties;
 
     public BomQueryService(BomMapper bomMapper, ItemRepository itemRepository, SpecRepository specRepository,
-            BusinessClock businessClock) {
+            BusinessClock businessClock, BomProperties properties) {
+        this.properties = properties;
         this.bomMapper = bomMapper;
         this.itemRepository = itemRepository;
         this.specRepository = specRepository;
@@ -48,6 +50,10 @@ public class BomQueryService {
                         .orElseThrow(() -> BusinessException.notFound("사양", specCode));
         LocalDate baseDate = date == null ? businessClock.today() : date;
 
+        if (properties.explodeStrategy() == BomProperties.ExplodeStrategy.MEMORY) {
+            return MemoryBomExploder.explode(root.getItemCode(), root.getName(), root.getItemType().name(),
+                    root.getId(), bomMapper.findApplicableEdges(specId, baseDate), BomCycleChecker.MAX_DEPTH);
+        }
         List<ExplodeRow> rows = bomMapper.explode(root.getId(), specId, baseDate, BomCycleChecker.MAX_DEPTH);
         return toTree(root, rows);
     }

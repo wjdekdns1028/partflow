@@ -61,6 +61,15 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.NOT_FOUND, ErrorCode.NOT_FOUND.defaultMessage(), Map.of());
     }
 
+    /**
+     * 낙관적 락 전략(partflow.inventory.lock-strategy=optimistic)에서 같은 재고 행을 다른 요청이 먼저 바꿨다.
+     * 요청은 롤백됐고 다시 보내면 된다(503). 기본 전략(비관적 락)에서는 일어나지 않는다.
+     */
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleLockConflict(org.springframework.dao.OptimisticLockingFailureException e) {
+        return respond(ErrorCode.LOCK_CONFLICT, ErrorCode.LOCK_CONFLICT.defaultMessage(), Map.of());
+    }
+
     /** 예상 못 한 오류. 예외 메시지와 스택은 로그에만 남기고 응답에는 넣지 않는다. */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {

@@ -17,6 +17,8 @@ public interface OutboxRepository extends JpaRepository<InterfaceOutbox, Long> {
 
     Page<InterfaceOutbox> findByStatus(OutboxStatus status, Pageable pageable);
 
+    long countByStatusIn(List<OutboxStatus> statuses);
+
     /** 유형·상태별 건수(요약용). */
     @Query("select o.eventType as eventType, o.status as status, count(o) as count from InterfaceOutbox o "
             + "group by o.eventType, o.status")

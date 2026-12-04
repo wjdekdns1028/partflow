@@ -18,6 +18,12 @@ public interface BomMapper {
     List<ExplodeRow> explode(@Param("rootItemId") Long rootItemId, @Param("specId") Long specId,
             @Param("date") LocalDate date, @Param("maxDepth") int maxDepth);
 
+    /**
+     * 기준일과 사양에 맞는 BOM 행 전부(자식 품목 정보 포함). 메모리에서 트리를 만드는 전개 방식이 쓴다
+     * (8.2의 비교 측정용: partflow.bom.explode-strategy=memory).
+     */
+    List<BomEdgeRow> findApplicableEdges(@Param("specId") Long specId, @Param("date") LocalDate date);
+
     /** 역전개: itemId를 쓰는 상위 품목을 최상위까지. 경로마다 한 행. */
     List<WhereUsedRow> whereUsed(@Param("itemId") Long itemId, @Param("date") LocalDate date,
             @Param("maxDepth") int maxDepth);

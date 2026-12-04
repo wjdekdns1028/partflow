@@ -81,9 +81,15 @@ public class SupplierAgent implements Agent {
             return;
         }
         context.stats().inc(SimStats.ACKS);
+        if (po.urgent() || po.late()) {
+            world.kpi().urgentOrder();      // 긴급으로 나간 발주(10.2)
+        }
         int delayHours = ShipmentSchedule.delayHours(context.random(randomName(supplier.code())), supplier.profile());
+        // 긴급 발주는 준비 시간이 절반이다(FR-KPI-01c)
+        int prepHours = po.urgent() ? ShipmentSchedule.urgentPrepHours(supplier.profile().prepHours())
+                : supplier.profile().prepHours();
         scheduleShipment(context, supplier, po.poNo(), po.qty() - po.receivedQty(),
-                ShipmentSchedule.shipAt(at, supplier.profile().prepHours(), delayHours));
+                ShipmentSchedule.shipAt(at, prepHours, delayHours));
     }
 
     /** 납품 번호는 여기서 정한다. 출하 작업을 다시 실행해도 같은 번호라 부품다있소가 한 번만 처리한다(멱등키). */
@@ -109,7 +115,8 @@ public class SupplierAgent implements Agent {
             return;
         }
         context.stats().inc(SimStats.DELIVERIES);
-        world.inTransit().put(deliveryNo, new Transit(deliveryNo, supplier.code(), poNo, qty, eta));
+        String itemCode = shipped.body() == null ? null : shipped.body().itemCode();
+        world.inTransit().put(deliveryNo, new Transit(deliveryNo, supplier.code(), poNo, itemCode, qty, eta));
         context.schedule(eta, "입고 " + deliveryNo, t -> receive(context, supplier, deliveryNo, t));
     }
 
@@ -132,6 +139,7 @@ public class SupplierAgent implements Agent {
         ApiResult<GoodsReceipt> received = context.api().receive(at, deliveryNo, transit.qty() - failQty, failQty);
         world.inTransit().remove(deliveryNo);
         supplier.shipping().remove(transit.poNo());
+        world.urgentInFlight().values().removeIf(transit.poNo()::equals);
         if (!received.ok()) {
             context.error("입고 " + deliveryNo, received);
             return;
@@ -142,6 +150,7 @@ public class SupplierAgent implements Agent {
             return;     // 전량 불합격이면 LOT이 없다
         }
         supplier.lastLotNo(lotNo);
+        world.lotReceived(lotNo, transit.itemCode(), at);
         if (supplier.hiddenDefectPending()) {
             // HIDDEN_DEFECT: 이 LOT이 몰래 불량이다. 부품다있소에는 알리지 않는다.
             supplier.hiddenDefectPending(false);

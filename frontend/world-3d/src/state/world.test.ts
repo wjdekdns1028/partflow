@@ -229,10 +229,32 @@ describe('이벤트(6.5)', () => {
     applyEvent(state, event('PO_SENT', { poNo: 'PO-1', supplierCode: 'SUP-04', itemCode: 'P-MTR', qty: 64 }), 2000);
     applyEvent(state, event('ERP_SENT', { outboxId: 1, eventType: 'GOODS_RECEIPT' }), 2000);
     applyEvent(state, event('ERP_FAILED', { outboxId: 2, eventType: 'GOODS_RECEIPT', retryCount: 5, lastError: 'timeout' }), 2000);
-    applyEvent(state, event('KPI', { mode: 'PARTFLOW' }), 2000);
+    applyEvent(state, event('SOMETHING_NEW', { a: 1 }), 2000);
 
     expect(JSON.stringify([...state.trucks, ...state.cars, state.line, state.producedTotal])).toBe(before);
-    expect(state.log.map((l) => `${l.type}:${l.level}`)).toEqual(['KPI:info', 'ERP_FAILED:bad', 'ERP_SENT:info', 'PO_SENT:info']);
+    expect(state.log.map((l) => `${l.type}:${l.level}`)).toEqual(['SOMETHING_NEW:info', 'ERP_FAILED:bad', 'ERP_SENT:info', 'PO_SENT:info']);
+  });
+
+  it('KPI는 받은 값을 그대로 실적으로 두고 로그에는 넣지 않는다', () => {
+    const state = ready();
+    expect(state.kpi).toBeNull();
+    const kpi = { mode: 'PARTFLOW', seed: 42, revenue: 1_216_000_000, lineStopHours: 3.25, avgInventoryValue: 47_000_000, recallCount: 4, profit: 161_000_000 };
+
+    applyEvent(state, event('KPI', kpi), 2000);
+
+    expect(state.kpi).toEqual(kpi);
+    expect(state.log).toHaveLength(0);
+  });
+
+  it('스냅샷의 kpi로 실적을 복원하고, 없으면 비운다', () => {
+    const kpi = { mode: 'BASELINE', seed: 42, revenue: 100, lineStopHours: 0, avgInventoryValue: 5, recallCount: 0, profit: -3 };
+    const state = ready({ kpi });
+    expect(state.kpi).toEqual(kpi);
+
+    applySnapshot(state, snapshot({ kpi: null }), 2000);
+    expect(state.kpi).toBeNull();
+    applySnapshot(state, snapshot(), 3000);
+    expect(state.kpi).toBeNull();
   });
 
   it('로그는 최근 20개만, 새것이 앞이다', () => {
