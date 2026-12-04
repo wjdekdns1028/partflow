@@ -9,6 +9,8 @@ import com.daun.partflow.mrp.batch.MrpJobParams;
 import com.daun.partflow.mrp.domain.MrpRun;
 import com.daun.partflow.mrp.infra.MrpMapper;
 import com.daun.partflow.mrp.infra.MrpRunRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,9 +43,12 @@ public class MrpRunService {
     private final Job mrpJob;
     private final BusinessClock businessClock;
     private final Clock systemClock;
+    /** partflow_mrp_duration_seconds: 잡 하나가 걸린 실제 시간(8.3). */
+    private final Timer duration;
 
     public MrpRunService(MrpRunRecorder recorder, MrpRunRepository runRepository, MrpMapper mrpMapper,
-            JobLauncher jobLauncher, Job mrpJob, BusinessClock businessClock, Clock systemClock) {
+            JobLauncher jobLauncher, Job mrpJob, BusinessClock businessClock, Clock systemClock,
+            MeterRegistry meterRegistry) {
         this.recorder = recorder;
         this.runRepository = runRepository;
         this.mrpMapper = mrpMapper;
@@ -51,6 +56,8 @@ public class MrpRunService {
         this.mrpJob = mrpJob;
         this.businessClock = businessClock;
         this.systemClock = systemClock;
+        this.duration = Timer.builder("partflow.mrp.duration").description("MRP 실행 시간")
+                .register(meterRegistry);
     }
 
     /** 수동 실행. 기준 시각은 업무 시계의 현재 시각이다. */
@@ -69,6 +76,15 @@ public class MrpRunService {
     }
 
     private MrpRun execute(MrpRun run) {
+        Timer.Sample sample = Timer.start();
+        try {
+            return launch(run);
+        } finally {
+            sample.stop(duration);
+        }
+    }
+
+    private MrpRun launch(MrpRun run) {
         try {
             JobExecution execution = jobLauncher.run(mrpJob, jobParameters(run));
             if (execution.getStatus() == BatchStatus.COMPLETED) {

@@ -61,7 +61,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus    # /actuator/prometheus를 Prometheus가 긁는다(8.3)
+  metrics:
+    tags:
+      application: partflow-api
+
+# 로그는 JSON(8.3). LOG_FORMAT을 비우면 사람이 읽는 형식으로 돌아간다. traceId는 MDC에서 온다.
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:logstash}
 
 ---
 # local 프로필의 동작(비밀값 아님): 시뮬레이터용 시드(db/local)를 함께 읽는다.
