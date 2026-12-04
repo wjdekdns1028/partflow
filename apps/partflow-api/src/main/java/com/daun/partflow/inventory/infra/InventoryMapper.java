@@ -16,6 +16,12 @@ public interface InventoryMapper {
             String status, LocalDateTime receivedAt) {
     }
 
+    record UsageRow(String itemCode, long qty) {
+    }
+
+    /** 품목별 출고(ISSUE) 수량 합. 기간은 from 이상 to 미만이다. */
+    List<UsageRow> findUsage(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     List<InventoryRow> findInventory(@Param("offset") long offset, @Param("limit") int limit);
 
     long countInventory();

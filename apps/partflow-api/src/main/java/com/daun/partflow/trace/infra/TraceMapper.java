@@ -26,5 +26,12 @@ public interface TraceMapper {
     /** 이 LOT이 들어간 차량의 VIN(생산 순). 불량 등록 응답의 영향 차량 목록에 쓴다. */
     List<String> findVinsByLot(@Param("lotId") Long lotId, @Param("limit") int limit);
 
+    /** 기간(from 이상 to 이하)에 생산됐고 이 품목이 들어간 차의 VIN(생산 순). */
+    List<String> findVinsByItemBetween(@Param("itemId") Long itemId, @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to, @Param("limit") int limit);
+
+    long countVehiclesByItemBetween(@Param("itemId") Long itemId, @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
     List<LotRow> findLotsByVehicle(@Param("vehicleId") Long vehicleId);
 }

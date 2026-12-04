@@ -671,7 +671,7 @@ ALTER TABLE vehicle ADD COLUMN seq INT NOT NULL;   -- UNIQUE. 기존 행은 VIN�
 | SUPPLIER\_NOTICE | `supplierCode, type, fromAt, toAt` | HALT 회색, RESUME 원래 색, DELAY 로그 |
 | ERP\_SENT | `outboxId, eventType, idempotencyKey` | 로그만 |
 | ERP\_FAILED | `outboxId, eventType, retryCount, lastError` | 로그 빨간색 |
-| KPI (M9) | `mode, seed, revenue, lineStopHours, avgInventoryValue, recallCount, profit` | 실적 보드 갱신(FR-KPI-12) |
+| KPI | `mode, seed, revenue, lineStopHours, avgInventoryValue, recallCount, profit` | 실적 보드 갱신(FR-KPI-12) |
 
 ### 6.6 스냅샷 `GET /api/world/snapshot`
 
@@ -684,11 +684,12 @@ ALTER TABLE vehicle ADD COLUMN seq INT NOT NULL;   -- UNIQUE. 기존 행은 VIN�
   "inTransit": [ { "deliveryNo": "DLV-SUP-04-0012", "supplierCode": "SUP-04", "shippedAt": "2026-12-02T09:00:00", "eta": "2026-12-02T14:00:00", "late": true } ],
   "recentVehicles": [ { "vin": "KDA1S000037", "seq": 37, "specCode": "DA1-STD", "producedAt": "2026-12-02T09:00:00", "recall": false } ],
   "openIssues": [ { "issueNo": "QI-261202-001", "lotNo": "MTR-261201-002", "supplierCode": "SUP-04" } ],
-  "suspects": [ { "lotNo": "TIR-261204-001", "supplierCode": "SUP-05", "claimCount": 3 } ]
+  "suspects": [ { "lotNo": "TIR-261204-001", "supplierCode": "SUP-05", "claimCount": 3 } ],
+  "kpi": { "mode": "PARTFLOW", "seed": 42, "revenue": 1216000000, "lineStopHours": 3.5, "avgInventoryValue": 51200000, "recallCount": 8, "profit": 148300000 }
 }
 ```
 
-`recentVehicles`는 최근 21대다.
+`recentVehicles`는 최근 21대다. `kpi`는 시뮬레이터가 마지막으로 보낸 실적(FR-KPI-12)이고, 받은 적이 없으면 `null`이다.
 `seq`는 전체 생산 순번이다(1부터, VIN의 순번과 같고 `CAR_PRODUCED`의 `seq`와 같은 값). `suspects`는 의심 LOT 조회(`GET /api/quality/suspects`, FR-QA-04)와 같은 로직의 결과다. 3D는 의심 LOT이 하나라도 있는 협력사 위에 느낌표를 띄운다.
 
 스냅샷으로 복원되지 않는 것: 이벤트 로그와 협력사의 6초 깜박임(순간 표시다), 입고 뒤 하역·복귀 중인 트럭(`inTransit`은 IN\_TRANSIT인 납품만 담는다). 의심 표시는 168시간 창을 벗어나면 서버 목록에서 빠지므로, 새로고침하면 그때의 목록으로 맞춰진다.
@@ -837,7 +838,7 @@ POST /api/goods-receipts
 
 | 종류 | 대상 | 도구 | 기준 |
 | --- | --- | --- | --- |
-| 단위 | `MrpCalculator`, BOM 순환 검사, LLC 계산, FIFO 배정, 발주 상태 전이, 재시도 간격 | JUnit 5, AssertJ | 서비스 로직 라인 커버리지 80% 이상 |
+| 단위 | `MrpCalculator`, BOM 순환 검사, LLC 계산, FIFO 배정, 발주 상태 전이, 재시도 간격 | JUnit 5, AssertJ | 서비스 로직 라인 커버리지 80% 이상(JaCoCo로 재서 README에 적는다. 빌드를 실패시키는 조건으로는 걸지 않는다) |
 | 통합 | API별 성공·실패 시나리오, Flyway 마이그레이션 | Spring Boot Test, Testcontainers(MySQL 8) | 모든 FR에 최소 1개 |
 | 골든 | 3.3 시드로 STD 10대·PRM 5대 MRP | 통합 테스트 | 9.2의 기대값과 정확히 일치 |
 | 동시성 | 같은 품목 입고 100건, 같은 사양 생산 100건 동시 요청 | `ExecutorService` + `CountDownLatch` | 100건 모두 성공(기본 비관적 락), 재고 = LOT 잔량 합, 음수 재고 0건, 교착 0건 |
@@ -860,7 +861,7 @@ POST /api/goods-receipts
 
 - Micrometer + Prometheus: `partflow_mrp_duration_seconds`, `partflow_outbox_pending`, `partflow_outbox_failed`, `partflow_vehicles_produced_total`, `partflow_line_stopped`(0/1), HTTP 요청 지표.
 - Grafana 대시보드 JSON을 `infra/grafana/`에 커밋해 `docker compose up`만으로 뜨게 한다.
-- 로그는 JSON 형식, 요청마다 `traceId`(MDC). 외부 호출(ERP, 부품다있소)에는 요청·응답 요약과 소요 시간을 남긴다.
+- 로그는 JSON 형식, 요청마다 `traceId`(MDC). 외부 호출(ERP, 부품다있소)에는 요청·응답 요약과 소요 시간을 남긴다. 지표와 로그는 M9에서 붙인다. JSON 로그는 `logging.structured.format.console`(환경 변수 `LOG_FORMAT`, 기본 `logstash`)로 켜고, 값을 비우면 사람이 읽는 형식으로 돌아간다. `traceId`는 요청 헤더 `X-Trace-Id`가 있으면 그 값을, 없으면 새로 만든 값을 쓰고 응답 헤더로도 돌려준다.
 
 ### 8.4 코드 규칙
 
@@ -901,7 +902,13 @@ POST /api/goods-receipts
   - 정지·복구: 공급 중단을 수동 주입해 `LINE_STOPPED`가 나고, 입고 뒤 `LINE_RESUMED`가 나는 것을 확인.
   - 품질 시나리오(MAX 속도 14일. MAX 속도는 M7에서 만든다): 1일차에 HIDDEN\_DEFECT를 수동 주입하고 `sim.claim.*`으로 고장 확률·발생 시점을 올려, 숨은 불량 → 클레임 → `QUALITY_SUSPECT` → 품질 이슈 등록(FR-SIM-15) → 리콜 목록까지 이어지는 것 확인.
 - [x] **M8 3D 월드**: 프로토타입(`docs/prototype/world-3d-prototype.html`)을 Vite + TypeScript로 옮기고 가짜 백엔드를 지운 뒤 6장 이벤트에 연결. 완료: 새로고침해도 스냅샷으로 같은 장면 복원, 업무 로직 코드 0줄.
-- [ ] **M9 효과 측정(10장)·성능·문서**: BASELINE 모드, `KPI` 이벤트와 `/api/sim/kpi`, 기간 추적 API(FR-KPI-02), 시계열 리포트와 비교 API, `tools/datagen`, `perf/` k6 스크립트, Grafana 대시보드, README(아키텍처 그림, 실행 방법, 8.2 측정 결과, 개선 전후 비교, 시연 영상 링크).
+- [ ] **M9 효과 측정(10장)·성능·문서**: BASELINE 모드, `KPI` 이벤트와 `/api/sim/kpi`, 기간 추적 API(FR-KPI-02), 시계열 리포트와 비교 API, `tools/datagen`, `perf/` k6 스크립트, Grafana 대시보드, README(아키텍처 그림, 실행 방법, 8.2 측정 결과, 개선 전후 비교, 시연 영상 링크). 완료 기준:
+  - 같은 시드의 두 모드에서 딜러 주문과 사건 기록이 같다(테스트).
+  - `compare` 태스크가 시드 10개 × 세 경우 × 30일을 돌려 평균·최소·최대 표와 실행 시간을 낸다.
+  - `docker compose up`으로 Prometheus와 Grafana가 뜨고 대시보드에 지표 5개가 보인다.
+  - 8.2의 네 항목을 측정해 목표 달성 여부와 개선 전후 수치를 README에 적는다(측정은 개발 PC에서 하고 사양을 함께 적는다. CI에서는 돌리지 않는다).
+  - 3D 실적 보드 코드에 계산이 없다(표시 형식만).
+  - 시연 영상은 README에 링크 자리만 둔다(직접 찍어 넣는다).
 
 ### 9.2 MRP 골든 테스트
 
@@ -957,22 +964,26 @@ POST /api/goods-receipts
 
 ## 10. 효과 측정: 부품다있소가 있을 때와 없을 때
 
-같은 가상 세계를 두 번 돌려 비교한다. 한 번은 담당자가 감으로 발주하고 LOT 기록이 없는 **BASELINE**, 한 번은 부품다있소를 쓰는 **PARTFLOW** 모드다. 딜러 주문·협력사 지연·숨은 불량은 똑같이 일어나고, 발주 방식과 추적 방식만 다르다. 모든 금액은 가상 수치이고, 화면·README에 항상 “가상 시뮬레이션 기준”이라고 표시한다.
+같은 가상 세계를 두 번 돌려 비교한다. 한 번은 담당자가 감으로 발주하고 LOT 기록이 없는 **BASELINE**, 한 번은 부품다있소를 쓰는 **PARTFLOW** 모드다. 딜러 주문·협력사 지연·숨은 불량은 똑같이 일어나고, 발주 방식과 추적 방식만 다르다. BASELINE은 발주 배수를 1.1과 1.3 두 가지로 돌려, 비교 대상은 **BASELINE 1.1 · BASELINE 1.3 · PARTFLOW** 셋이다(기준 방식을 일부러 약하게 잡았다는 의심을 줄이려는 것이다). 모든 금액은 가상 수치이고, 화면·README에 항상 “가상 시뮬레이션 기준”이라고 표시한다.
 
 ### 10.1 두 모드의 차이
 
 | 항목 | BASELINE (부품다있소 없음) | PARTFLOW |
 | --- | --- | --- |
-| 발주 | 시작 시각(화요일)에 한 번, 이후 매주 월요일 06:00, 부품별 지난주 사용량 × 1.1을 고정 발주(엑셀 방식). 첫 발주의 사용량은 고정 가정(하루 14대 × 7일, STD:PRM = 3:1) | MRP 6시간마다 + 자동 발주 |
+| 발주 | 시작 시각(화요일)에 한 번, 이후 매주 월요일 06:00, 부품별 지난주 사용량 × 배수(`sim.baseline.order-factor`, 기본 1.1)를 고정 발주(엑셀 방식, 재고는 보지 않는다). 첫 발주의 사용량은 고정 가정(하루 14대 × 7일, STD:PRM = 3:1) | MRP 6시간마다 + 자동 발주 |
 | 결품 대응 | 라인이 멈추면 그때 긴급 발주(준비 시간 절반, 긴급 비용 발생) | `late=true` 발주만 긴급 비용 발생 |
 | 리콜 범위 | LOT 기록이 없다고 가정: 불량 LOT 입고 시각부터 불량 등록 시각까지 그 부품을 쓴 모든 차 | `lot_consumption`으로 찾은 차만 |
 | 부품다있소 설정 | `partflow.mrp.enabled=false` | `true` |
 
 - **FR-KPI-01** 부품다있소에 `partflow.mrp.enabled` 설정을 둔다. BASELINE 모드의 시뮬레이터는 수동 발주 API(FR-PO-03, CREATED로 생성)와 전송 API(FR-PO-04)로 발주한다(둘 다 M3에서 만든다). 지난주 사용량은 `GET /api/inventory/usage?from=&to=`(품목별 `inventory_tx` ISSUE 합계)로 조회한다.
-- **FR-KPI-02** 기간 기준 추적 API `GET /api/trace/items/{itemCode}/vehicles?from=&to=`를 추가한다(M9). BASELINE의 리콜 범위 계산에 쓴다.
+- **FR-KPI-01a** 모드는 `sim.mode`(`PARTFLOW` 기본, `BASELINE`)로 정한다. BASELINE의 시뮬레이터는 시계 응답에 MRP 실행 결과가 담겨 오면(부품다있소가 `partflow.mrp.enabled=true`로 떠 있다는 뜻) 에러로 세고 시계를 멈춘다. 두 방식이 섞인 결과를 내지 않기 위해서다.
+- **FR-KPI-01b** BASELINE 정기 발주: 수량 = ⌈지난주 사용량 × 배수⌉(0이면 발주하지 않는다), `needBy` = 발주 시각 + 72시간(모든 협력사의 리드타임보다 길어 `late`가 아니다), `urgent=false`. 첫 발주의 "지난주 사용량"은 사양별 대수(STD 73.5대, PRM 24.5대) × 대당 소요량(`GET /api/boms/{code}/explode`)이다.
+- **FR-KPI-01c** BASELINE 긴급 발주: 생산 요청이 `INSUFFICIENT_STOCK`으로 거절돼 라인이 멈추면, 부족한 품목마다 긴급 발주(`urgent=true`, `needBy` = 그 시각)를 낸다. 수량 = ⌈직전 정기 발주의 주간 사용량 ÷ 7 × 다음 정기 발주까지 남은 일수(올림, 최소 1)⌉. 같은 품목의 긴급 발주가 아직 입고되지 않았으면 또 내지 않는다. 협력사는 `urgent` 발주의 준비 시간을 절반(올림)으로 줄인다(두 모드 공통이지만 PARTFLOW는 `urgent` 발주를 내지 않는다).
+- **FR-KPI-01d** 리콜 범위: 품질 이슈가 등록될 때마다 시뮬레이터가 리콜 대상 차를 다시 센다. PARTFLOW는 `GET /api/recalls`의 대상 수(LOT 추적 결과), BASELINE은 이슈가 걸린 LOT마다 `[LOT 입고 시각, 이슈 등록 시각]`에 그 품목을 쓴 차(FR-KPI-02)의 합집합이다. LOT 입고 시각은 시뮬레이터가 입고 때 기억해 둔 값이고, 초기 재고 LOT은 시작일 00:00이다. BASELINE에서도 부품다있소는 평소처럼 LOT 단위로 리콜을 표시하지만, KPI에는 쓰지 않는다(LOT 기록이 없다고 가정한 값만 쓴다).
+- **FR-KPI-02** 기간 기준 추적 API `GET /api/trace/items/{itemCode}/vehicles?from=&to=`를 추가한다(M9). BASELINE의 리콜 범위 계산에 쓴다. 생산 시각이 `from` 이상 `to` 이하이고 그 품목이 들어간 차를 생산 순으로 준다: `{itemCode, from, to, count, vins}`(`vins`는 최대 5,000개). 없는 품목은 404, 기간이 거꾸로면 400. 사용량 조회(`GET /api/inventory/usage`)는 `from` 이상 `to` 미만의 ISSUE 합계를 `[{itemCode, qty}]`로 주고, 출고가 없는 품목은 뺀다. `from ≥ to`면 400.
 - **FR-KPI-03** 공정한 비교를 위해 시뮬레이터의 난수는 에이전트별로 따로 둔다(FR-SIM-04). 발주 횟수가 달라도 딜러 주문·사건·고장은 두 모드에서 같아야 한다.
 - **FR-KPI-04** 헤드리스 실행: `--sim.mode=BASELINE --sim.days=30 --sim.speed=MAX`. MAX는 실제 대기 없이 최대한 빨리 돌린다(MAX 속도 자체는 FR-SIM-01로 M7에서 만들고, 모드 전환과 헤드리스 비교 실행은 M9). 각 실행 전에 `POST /sim/reset`으로 부품다있소를 초기화한다.
-- **FR-KPI-05** 시드 10개로 모드별 10회씩 돌려 평균과 최소·최대를 낸다. 좋은 결과 하나만 골라 보여주지 않는다.
+- **FR-KPI-05** 시드 10개(기본 시드 42부터 51까지)로 세 경우(BASELINE 1.1, BASELINE 1.3, PARTFLOW)를 10회씩 돌려 평균과 최소·최대를 낸다. 좋은 결과 하나만 골라 보여주지 않는다.
 
 ### 10.2 지표
 
@@ -984,7 +995,17 @@ POST /api/goods-receipts
 | 평균 재고 금액 | 매 가상 정각 Σ(재고 × 단가)의 평균 | 재고 유지비 = 평균 × 연 20% × 일수/365 |
 | 긴급 발주 | 긴급으로 나간 발주 건수 | 건수 × 긴급 비용 |
 | 리콜 범위 | 불량 LOT 1건당 리콜 대상 차 | 대수 × 대당 리콜 비용 |
-| **이익 기여(핵심)** | Σ 공헌이익 − 위 손실·비용 합 | 두 모드의 차이가 “부품다있소 덕분에 더 번 돈” |
+| **이익 기여(핵심)** | Σ 공헌이익 − (고정비 손실 + 재고 유지비 + 긴급 비용 + 리콜 비용) | 두 모드의 차이가 “부품다있소 덕분에 더 번 돈” |
+
+세는 방법은 이렇게 정한다. 모두 시뮬레이터가 계산한다(부품다있소와 3D 월드는 계산하지 않는다).
+
+- **이익 기여의 이중 계산 방지**: 못 만든 차의 공헌이익은 Σ 공헌이익이 줄어드는 것으로 이미 반영된다. 그래서 "못 만든 대수 × 공헌이익"은 이익 기여에서 다시 빼지 않고 **참고 수치**(`lostVehicles`, `lostContribution`)로만 낸다. 라인 정지의 손실로 이익 기여에서 빼는 것은 고정비 손실뿐이다.
+- **못 만든 대수** = 라인 정지 시간 × 시간당 생산 능력(60 ÷ `sim.line.takt-minutes`). 참고용 공헌이익 환산에는 STD와 PRM의 3:1 가중 평균을 쓴다.
+- **라인 정지 시간**: 생산 요청이 처음 `INSUFFICIENT_STOCK`으로 거절된 시각부터 다음에 성공한 시각까지를, 가동 시간(06–22시)과 겹치는 부분만 더한다. 생산 요청이 15분마다 다시 가므로 15분 단위로 잡힌다.
+- **납기 준수율**: 납기가 지난 계획 가운데, 계획 수량의 마지막 차가 `due_at` 이전에 나온 계획의 비율. 시뮬레이터가 자기가 넣은 계획과 생산 응답의 `planNo`로 센다.
+- **평균 재고 금액**: 매 가상 정각에 `GET /api/inventory`의 재고 × `sim.economics`의 부품 단가를 더한 값의 평균.
+- **긴급 발주**: 협력사가 확인(ACK)한 발주 가운데 `urgent`이거나 `late`인 건수. PARTFLOW는 `late`, BASELINE은 `urgent`(긴급 발주는 `needBy`가 지금이라 `late`이기도 하다. 한 번만 센다).
+- **리콜 범위**: FR-KPI-01d의 대상 차 수. "불량 LOT 1건당"은 대상 차 수 ÷ 등록된 품질 이슈 수다.
 
 ### 10.3 가상 경제 값 (`sim.economics.*`)
 
@@ -996,12 +1017,15 @@ POST /api/goods-receipts
 | 재고 유지비율 | 연 20% |
 | 긴급 발주 비용 | 건당 80만 원 |
 | 리콜 비용 | 대당 120만 원 |
+| 시간당 생산 능력(못 만든 대수 환산용) | 60 ÷ `sim.line.takt-minutes` = 1대 |
 | 부품 단가(`item_supplier.unit_price`) | FRM 15만, FAB 8만, LEA 25만, PNL 12만, MTR 6만, TIR 15만, BLT 200원 |
 
 ### 10.4 결과 보여주기
 
-- **FR-KPI-10** 시뮬레이터는 KPI를 가상 1시간 단위 시계열로 기록해 실행이 끝나면 `reports/{mode}-{seed}.json`에 저장하고, `GET /sim/report?mode=`로 현재 실행의 누적 KPI를 준다. `GET /sim/report/compare?at={simTime}`은 그 가상 시각의 두 모드 값과 차이를 준다(차이는 시뮬레이터가 계산한다).
-- **FR-KPI-11** `./gradlew :apps:simulator:compare --args='--seeds=10 --days=30'`가 두 모드를 모두 돌리고 `reports/compare.md`(KPI별 BASELINE · PARTFLOW · 차이 표)를 만든다. 이 표를 README에 그대로 붙인다.
-- **FR-KPI-12** 3D 월드 오른쪽 위에 **실적 보드**를 둔다: 누적 매출, 라인 정지 시간, 평균 재고 금액, 리콜 대상, 이익 기여. 시뮬레이터가 가상 정각마다 부품다있소 `POST /api/sim/kpi`로 보내고, 부품다있소는 `KPI` 이벤트로 방송한다(3D는 계산하지 않음).
-- **FR-KPI-13** 실적 보드의 “부품다있소 없었다면?” 버튼은 `GET /sim/report/compare?at=`으로 저장된 BASELINE 리포트(같은 시드·같은 가상 시각)의 값과 차이를 받아 나란히 보여준다. 3D 월드는 받은 숫자를 표시만 한다(억 원 단위 표기 같은 표시 형식은 허용). 차이는 색만이 아니라 “+1.2억 원, 부품다있소 유리”처럼 글로도 쓴다.
+- **FR-KPI-10** 시뮬레이터는 KPI를 가상 1시간 단위 시계열로 기록한다. `sim.report.dir`(기본 `reports`)을 주고 `sim.stop-at`에 도달하면 `reports/{이름}-{seed}.json`에 저장한다. 이름은 `PARTFLOW`, `BASELINE`(배수 1.1), `BASELINE-1.3`처럼 배수가 기본값이 아니면 뒤에 붙인다. 리포트에는 `mode, orderFactor, seed, startTime, endTime, generatedAt(실제 날짜), commit(커밋 번호), economics, final(누적 KPI), series(시각별 KPI)`를 담는다. `GET /sim/report?mode=`는 현재 실행의 누적 KPI를 준다(`mode`가 현재 모드와 다르면 404).
+- **FR-KPI-10a** `GET /sim/report/compare?at={simTime}`은 그 가상 시각의 두 모드 값과 차이를 준다(차이와 어느 쪽이 유리한지는 시뮬레이터가 계산한다): `{at, seed, baseline: {generatedAt, commit, orderFactor, kpi}, partflow: {kpi}, diff: [{metric, baseline, partflow, diff, better}]}`. `better`는 `PARTFLOW`·`BASELINE`·`SAME`이다(매출과 이익 기여는 클수록, 정지 시간·재고 금액·리콜 대상은 작을수록 유리). PARTFLOW 쪽은 현재 실행의 값, BASELINE 쪽은 저장된 리포트(같은 시드, 배수 1.1)의 그 시각 값이다. 리포트는 `sim.report.dir`에서 먼저 찾고, 없으면 시뮬레이터에 동봉한 것(`baseline/BASELINE-{seed}.json`)을 쓴다. 같은 시드의 리포트가 없으면 404 `BASELINE_REPORT_NOT_FOUND`, `at`이 리포트의 끝 시각보다 늦으면 409 `REPORT_RANGE_EXCEEDED`, 현재 실행이 PARTFLOW가 아니면 409 `NOT_PARTFLOW_MODE`.
+- **FR-KPI-10b** `reports/`는 커밋하지 않는다. 대신 기본 시드(42)의 30일 BASELINE 리포트 하나를 시뮬레이터 리소스(`apps/simulator/src/main/resources/baseline/`)에 넣어, 저장소를 처음 받은 사람도 비교 버튼을 쓸 수 있게 한다. 다른 시드로 돌리면 "리포트 없음"으로 나온다. 동봉 리포트는 M9의 마지막 단계에서 최종 코드로 다시 만들어 넣는다(리포트의 `generatedAt`, `commit`으로 언제 어떤 코드로 만들었는지 알 수 있다).
+- **FR-KPI-11** `./gradlew :apps:simulator:compare --args='--seeds=10 --days=30'`가 세 경우(BASELINE 1.1, BASELINE 1.3, PARTFLOW)를 시드별로 돌리고 `reports/compare.md`를 만든다: KPI별 세 경우의 평균(최소~최대), PARTFLOW와 BASELINE 1.1의 차이, 그리고 전체 실행에 걸린 실제 시간. 이 표를 README에 그대로 붙이고, 표 바로 위에 기준 방식의 가정(주 1회 발주, 배수, LOT 기록 없음)을 적는다. 이 태스크는 완주 테스트처럼 부품다있소 두 개(MRP 켠 것, 끈 것)와 테스트용 MySQL을 같은 JVM에 띄워 HTTP로 붙인다(Docker 필요). 오래 걸려서 CI에서는 돌리지 않는다.
+- **FR-KPI-12** 3D 월드 오른쪽 위에 **실적 보드**를 둔다: 누적 매출, 라인 정지 시간, 평균 재고 금액, 리콜 대상, 이익 기여, 그리고 “가상 시뮬레이션 기준” 표시. 시뮬레이터가 가상 정각마다 부품다있소 `POST /api/sim/kpi`로 보내고(204), 부품다있소는 `KPI` 이벤트로 방송한다(3D는 계산하지 않음). 부품다있소는 이 값을 DB에 두지 않고 마지막 값만 메모리에 두었다가 스냅샷의 `kpi`로 준다(새로고침해도 보드가 복원된다. 받은 적이 없으면 `null`, `/api/admin/reset` 때 비운다). `mode`는 `PARTFLOW`·`BASELINE`만 받고, 음수 금액(이익 기여 제외)은 400이다.
+- **FR-KPI-13** 실적 보드의 “부품다있소 없었다면?” 버튼은 `GET /sim/report/compare?at=`으로 저장된 BASELINE 리포트(같은 시드·같은 가상 시각)의 값과 차이를 받아 나란히 보여준다. 3D 월드는 받은 숫자를 표시만 한다(억 원 단위 표기 같은 표시 형식은 허용). 차이는 색만이 아니라 “+1.2억 원, 부품다있소 유리”처럼 글로도 쓴다(어느 쪽이 유리한지는 응답의 `better`를 그대로 쓴다). 보드에 **기준 리포트 생성일**(`baseline.generatedAt`)을 표시한다. 리포트가 없거나 범위를 넘으면 그 이유를 글로 보여준다.
 - **FR-KPI-14** 결과가 기대와 다르면(예: 재고 금액은 부품다있소가 더 높음) 숨기지 않고 README에 이유와 함께 적는다. 면접에서는 이 부분이 더 좋은 이야깃거리다.

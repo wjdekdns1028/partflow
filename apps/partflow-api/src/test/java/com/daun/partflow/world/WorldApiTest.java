@@ -20,6 +20,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 /** 요구사항 6.3·6.6·6.7: 스냅샷, 공장 패널, 협력사 패널 API와 CORS. */
 class WorldApiTest extends ProductionIntegrationTest {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    com.daun.partflow.world.application.KpiBoard kpiBoard;
+
     // ---------- 스냅샷 ----------
 
     @Test
@@ -27,7 +30,8 @@ class WorldApiTest extends ProductionIntegrationTest {
         JsonNode snapshot = json(mvc.perform(get("/api/world/snapshot")).andExpect(status().isOk()));
 
         assertThat(fields(snapshot)).containsExactly("simTime", "speed", "line", "producedTotal", "suppliers",
-                "inTransit", "recentVehicles", "openIssues", "suspects");
+                "inTransit", "recentVehicles", "openIssues", "suspects", "kpi");
+        assertThat(snapshot.get("kpi").isNull()).as("실적을 받은 적이 없으면 null").isTrue();
         assertThat(snapshot.get("suspects")).isEmpty();
         assertThat(snapshot.get("simTime").asText()).isEqualTo("2026-12-01T06:00:00");
         assertThat(snapshot.get("speed").asInt()).isZero();
@@ -43,6 +47,35 @@ class WorldApiTest extends ProductionIntegrationTest {
         assertThat(snapshot.get("inTransit")).isEmpty();
         assertThat(snapshot.get("recentVehicles")).isEmpty();
         assertThat(snapshot.get("openIssues")).isEmpty();
+    }
+
+    @Test
+    void 스냅샷은_마지막으로_받은_실적을_담는다() throws Exception {
+        mvc.perform(post("/api/sim/kpi").contentType(MediaType.APPLICATION_JSON).content("""
+                {"mode":"PARTFLOW","seed":42,"revenue":640000000,"lineStopHours":1.5,
+                 "avgInventoryValue":51000000,"recallCount":3,"profit":-12000000}
+                """)).andExpect(status().isNoContent());
+        try {
+            JsonNode kpi = json(mvc.perform(get("/api/world/snapshot")).andExpect(status().isOk())).get("kpi");
+
+            assertThat(fields(kpi)).containsExactly("mode", "seed", "revenue", "lineStopHours", "avgInventoryValue",
+                    "recallCount", "profit");
+            assertThat(kpi.get("revenue").asLong()).isEqualTo(640_000_000L);
+            assertThat(kpi.get("lineStopHours").asDouble()).isEqualTo(1.5);
+            assertThat(kpi.get("profit").asLong()).isEqualTo(-12_000_000L);
+        } finally {
+            kpiBoard.clear();       // 메모리에 남는 값이라 다른 테스트에 넘기지 않는다
+        }
+    }
+
+    @Test
+    void 실적_요청_값이_잘못되면_400이다() throws Exception {
+        mvc.perform(post("/api/sim/kpi").contentType(MediaType.APPLICATION_JSON).content("""
+                {"mode":"MANUAL","seed":42,"revenue":1,"lineStopHours":0,"avgInventoryValue":1,"recallCount":0,"profit":1}
+                """)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        mvc.perform(post("/api/sim/kpi").contentType(MediaType.APPLICATION_JSON).content("""
+                {"mode":"BASELINE","seed":42,"revenue":-1,"lineStopHours":0,"avgInventoryValue":1,"recallCount":0,"profit":1}
+                """)).andExpect(status().isBadRequest());
     }
 
     @Test

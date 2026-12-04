@@ -4,10 +4,12 @@ import com.daun.partflow.common.api.PageResponse;
 import com.daun.partflow.common.error.BusinessException;
 import com.daun.partflow.inventory.api.InventoryResponse;
 import com.daun.partflow.inventory.api.LotResponse;
+import com.daun.partflow.inventory.api.UsageResponse;
 import com.daun.partflow.inventory.domain.LotStatus;
 import com.daun.partflow.inventory.infra.InventoryMapper;
 import com.daun.partflow.master.domain.Item;
 import com.daun.partflow.master.infra.ItemRepository;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +46,14 @@ public class InventoryQueryService {
         List<LotResponse> content = inventoryMapper.findLots(itemId, statusName, (long) pageNo * pageSize, pageSize)
                 .stream().map(LotResponse::of).toList();
         return new PageResponse<>(content, pageNo, pageSize, total, totalPages(total, pageSize));
+    }
+
+    /** 기간 사용량(FR-KPI-01): from 이상 to 미만에 출고된 수량을 품목별로 더한다. 출고가 없는 품목은 빠진다. */
+    public List<UsageResponse> usage(LocalDateTime from, LocalDateTime to) {
+        if (!from.isBefore(to)) {
+            throw BusinessException.invalidField("to", "from보다 늦어야 합니다");
+        }
+        return inventoryMapper.findUsage(from, to).stream().map(UsageResponse::of).toList();
     }
 
     private static int pageSize(int size) {
