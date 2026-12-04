@@ -28,6 +28,11 @@ partflow:
     enabled: true                 # false면 시계 트리거 MRP를 하지 않는다(BASELINE 모드)
     auto-release: true            # 계산 뒤 발주를 자동으로 만들고 SENT로 보낸다
     horizon-hours: 72             # 기준 시각 + 이 시간 안에 납기가 오는 계획만 본다
+    chunk-size: 500               # 네팅 단계의 chunk 크기(8.2에서 100·500·1000 비교)
+  bom:
+    explode-strategy: recursive   # 정전개 방식: recursive(WITH RECURSIVE) · memory(전체 로드 후 메모리 트리, 8.2 비교용)
+  inventory:
+    lock-strategy: pessimistic    # 재고 락: pessimistic(SELECT … FOR UPDATE) · optimistic(버전 검사, 8.2 비교용. 충돌하면 503)
   # 본사 ERP 연계(FR-ERP-01~05). 시간 값은 모두 실제 시간이다.
   erp:
     base-url: ${PARTFLOW_ERP_BASE_URL:http://localhost:8082}
