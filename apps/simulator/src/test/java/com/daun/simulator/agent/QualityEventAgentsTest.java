@@ -27,7 +27,7 @@ class QualityEventAgentsTest {
     private EventAgent events;
 
     private SimEngine engine(SimProperties properties) {
-        world = new SimWorld(properties);
+        world = new SimWorld(properties, TestProps.measure());
         events = new EventAgent(properties, world);
         SimEngine engine = new SimEngine(properties, api, world, List.of(new DealerAgent(properties),
                 new SupplierAgent(world), new LineAgent(properties, world, new ServiceShopAgent(properties, world)),

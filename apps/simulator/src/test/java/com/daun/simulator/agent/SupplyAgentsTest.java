@@ -21,7 +21,7 @@ class SupplyAgentsTest {
     private SimWorld world;
 
     private SimEngine engine(SimProperties properties) {
-        world = new SimWorld(properties);
+        world = new SimWorld(properties, TestProps.measure());
         SimEngine engine = new SimEngine(properties, api, world, List.of(new DealerAgent(properties),
                 new SupplierAgent(world), new LineAgent(properties, world, new ServiceShopAgent(properties, world))));
         engine.reset();
@@ -223,7 +223,7 @@ class SupplyAgentsTest {
         SimProperties properties = new SimProperties(seed, d.speed(), d.startTime(), d.stopAt(), d.resetOnStart(),
                 d.loopEnabled(), d.allowedOrigins(), d.partflow(), d.retry(), d.dealer(), d.line(), d.claim(),
                 d.quality(), d.events(), d.suppliers());
-        SimWorld w = new SimWorld(properties);
+        SimWorld w = new SimWorld(properties, TestProps.measure());
         SimEngine engine = new SimEngine(properties, fake, w, List.of(new DealerAgent(properties),
                 new SupplierAgent(w), new LineAgent(properties, w, new ServiceShopAgent(properties, w))));
         engine.reset();

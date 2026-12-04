@@ -64,6 +64,7 @@ public class QualityOfficerAgent implements Agent {
         if (result.ok()) {
             context.stats().inc(SimStats.ISSUES);
             world.mark(at, MARK_ISSUE, suspect.lotNo());
+            world.issue(at, suspect.lotNo(), suspect.itemCode());
         } else if (!result.hasError("ISSUE_ALREADY_OPEN")) {
             // 이미 열린 이슈가 있는 LOT(협력사가 먼저 통보한 경우 등)은 예상한 응답이다.
             context.error("품질 이슈 등록 " + suspect.lotNo(), result);
