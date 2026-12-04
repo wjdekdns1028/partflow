@@ -1,6 +1,6 @@
 import type { WorldState } from '../state/world';
 import type { Comparison, Kpi } from '../types';
-import { h, table } from './dom';
+import { h } from './dom';
 import { METRICS, formatDiff, formatValue, hourOf } from './kpiFormat';
 
 const MODE_TEXT: Record<string, string> = { PARTFLOW: '부품다있소 사용', BASELINE: '기준 방식(부품다있소 없음)' };
@@ -69,18 +69,22 @@ export class KpiBoard {
   }
 
   private show(c: Comparison): void {
+    // 패널이 좁아 표 대신 지표마다 세 줄로 쓴다: 이름, 두 값, 차이(글로)
     const rows = METRICS.flatMap((m) => {
       const d = c.diff.find((x) => x.metric === m.metric);
       if (!d) {
         return [];
       }
       const cls = d.better === 'PARTFLOW' ? 'good-text' : d.better === 'BASELINE' ? 'bad-text' : '';
-      return [[m.label, formatValue(m.kind, d.baseline), formatValue(m.kind, d.partflow),
-        h('span', { class: cls }, formatDiff(m.kind, d.diff, d.better))]];
+      return [h('li', null,
+        h('span', { class: 'cmp-name' }, m.label),
+        h('span', { class: 'cmp-vals' },
+          '기준 방식 ', h('b', null, formatValue(m.kind, d.baseline)), ' · 부품다있소 ', h('b', null, formatValue(m.kind, d.partflow))),
+        h('span', { class: `cmp-diff ${cls}` }, formatDiff(m.kind, d.diff, d.better)))];
     });
     this.result.replaceChildren(
       h('h3', null, `${c.at.replace('T', ' ').slice(0, 16)} 기준 비교`),
-      table(['KPI', '기준 방식', '부품다있소', '차이'], rows, [1, 2]),
+      h('ul', { class: 'cmp' }, ...rows),
       h('p', { class: 'note' },
         `기준 리포트 생성일 ${c.baseline.generatedAt ?? '알 수 없음'}`,
         c.baseline.commit ? ` · 커밋 ${c.baseline.commit}` : '',
