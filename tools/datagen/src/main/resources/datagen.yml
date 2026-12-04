@@ -1,0 +1,11 @@
+# 대량 데이터 생성기 설정. 접속 정보는 환경 변수나 실행 인자로 준다(비밀번호를 여기에 적지 않는다).
+spring:
+  application:
+    name: datagen
+  main:
+    web-application-type: none
+    banner-mode: off
+  datasource:
+    url: ${DATAGEN_DB_URL:jdbc:mysql://localhost:3306/partflow}
+    username: ${DATAGEN_DB_USER:partflow}
+    password: ${DATAGEN_DB_PASSWORD:}
