@@ -671,7 +671,7 @@ ALTER TABLE vehicle ADD COLUMN seq INT NOT NULL;   -- UNIQUE. 기존 행은 VIN�
 | SUPPLIER\_NOTICE | `supplierCode, type, fromAt, toAt` | HALT 회색, RESUME 원래 색, DELAY 로그 |
 | ERP\_SENT | `outboxId, eventType, idempotencyKey` | 로그만 |
 | ERP\_FAILED | `outboxId, eventType, retryCount, lastError` | 로그 빨간색 |
-| KPI | `mode, seed, revenue, lineStopHours, avgInventoryValue, recallCount, profit` | 실적 보드 갱신(FR-KPI-12) |
+| KPI | `mode, seed, revenue, lineStopHours, avgInventoryValue, recallCount, profit` | 실적 보드 갱신(FR-KPI-12). 가상 1시간마다 오므로 이벤트 로그에는 넣지 않는다 |
 
 ### 6.6 스냅샷 `GET /api/world/snapshot`
 
@@ -813,6 +813,7 @@ POST /api/goods-receipts
 | 409 | `IDEMPOTENCY_CONFLICT` | 같은 `deliveryNo`로 다시 왔는데 핵심 값이 기존 건과 다름(납품은 `poNo`·`qty`, 입고는 `passQty`·`failQty`) |
 | 503 | `CONCURRENCY_RETRY_EXHAUSTED` | 낙관적 락 재시도 3회 실패(낙관적 락 전략으로 비교 측정할 때만 발생) |
 
+| 503 | `LOCK_CONFLICT` | 낙관적 락 전략(`partflow.inventory.lock-strategy=optimistic`, 8.2 비교 측정용)에서 같은 재고를 다른 요청이 먼저 바꿈. 요청은 롤백됐고 다시 보내면 된다. 기본 전략에서는 나오지 않는다 |
 | 500 | `INTERNAL_ERROR` | 예상 못 한 서버 오류. 응답에는 예외 메시지와 스택을 넣지 않고 로그에만 남긴다 |
 
 `QTY_MISMATCH`는 입고의 `passQty + failQty ≠ 납품 수량`과 납품의 출하 가능 잔량 초과에 쓴다.
@@ -856,6 +857,8 @@ POST /api/goods-receipts
 
 - 대량 데이터는 `tools/datagen` 모듈(Spring Boot CLI)이 만든다. 품목 수·BOM 깊이·차량 수를 인자로 받고, JDBC batch insert로 넣는다.
 - 각 항목은 개선 전후를 비교한다. 예: `WITH RECURSIVE` vs 전체 로드 후 메모리 트리, chunk 100/500/1000, `idx_lc_lot` 인덱스 유무, 재고 낙관적 락 vs 비관적 락(낙관적 락 측정에서는 503을 허용하고 성공률을 기록한다).
+- 비교는 설정으로 바꿔 가며 잰다: `partflow.bom.explode-strategy`(`recursive` 기본·`memory`), `partflow.mrp.chunk-size`(기본 500), `partflow.inventory.lock-strategy`(`pessimistic` 기본·`optimistic`). 인덱스 유무는 측정 스크립트가 `idx_lc_lot`을 지웠다가 다시 만든다. `perf/run.sh [bom|mrp|trace|produce|all]`이 측정 전용 MySQL과 부품다있소를 따로 띄워(compose의 데이터를 건드리지 않는다) 데이터 생성 → k6 → 결과 저장(`reports/perf/`)까지 한다.
+- `tools/datagen`의 인자: `--items`·`--depth`(제품 트리: 가지 2개씩, 맨 아래만 BUY), `--plans`, `--vehicles`·`--vehicles-per-lot`(차 1대에 `lot_consumption` 8행), `--stock-cars`(DA1-STD 생산용 재고와 계획).
 
 ### 8.3 관측
 
@@ -902,7 +905,7 @@ POST /api/goods-receipts
   - 정지·복구: 공급 중단을 수동 주입해 `LINE_STOPPED`가 나고, 입고 뒤 `LINE_RESUMED`가 나는 것을 확인.
   - 품질 시나리오(MAX 속도 14일. MAX 속도는 M7에서 만든다): 1일차에 HIDDEN\_DEFECT를 수동 주입하고 `sim.claim.*`으로 고장 확률·발생 시점을 올려, 숨은 불량 → 클레임 → `QUALITY_SUSPECT` → 품질 이슈 등록(FR-SIM-15) → 리콜 목록까지 이어지는 것 확인.
 - [x] **M8 3D 월드**: 프로토타입(`docs/prototype/world-3d-prototype.html`)을 Vite + TypeScript로 옮기고 가짜 백엔드를 지운 뒤 6장 이벤트에 연결. 완료: 새로고침해도 스냅샷으로 같은 장면 복원, 업무 로직 코드 0줄.
-- [ ] **M9 효과 측정(10장)·성능·문서**: BASELINE 모드, `KPI` 이벤트와 `/api/sim/kpi`, 기간 추적 API(FR-KPI-02), 시계열 리포트와 비교 API, `tools/datagen`, `perf/` k6 스크립트, Grafana 대시보드, README(아키텍처 그림, 실행 방법, 8.2 측정 결과, 개선 전후 비교, 시연 영상 링크). 완료 기준:
+- [x] **M9 효과 측정(10장)·성능·문서**: BASELINE 모드, `KPI` 이벤트와 `/api/sim/kpi`, 기간 추적 API(FR-KPI-02), 시계열 리포트와 비교 API, `tools/datagen`, `perf/` k6 스크립트, Grafana 대시보드, README(아키텍처 그림, 실행 방법, 8.2 측정 결과, 개선 전후 비교, 시연 영상 링크). 완료 기준:
   - 같은 시드의 두 모드에서 딜러 주문과 사건 기록이 같다(테스트).
   - `compare` 태스크가 시드 10개 × 세 경우 × 30일을 돌려 평균·최소·최대 표와 실행 시간을 낸다.
   - `docker compose up`으로 Prometheus와 Grafana가 뜨고 대시보드에 지표 5개가 보인다.
@@ -1025,7 +1028,7 @@ POST /api/goods-receipts
 - **FR-KPI-10** 시뮬레이터는 KPI를 가상 1시간 단위 시계열로 기록한다. `sim.report.dir`(기본 `reports`)을 주고 `sim.stop-at`에 도달하면 `reports/{이름}-{seed}.json`에 저장한다. 이름은 `PARTFLOW`, `BASELINE`(배수 1.1), `BASELINE-1.3`처럼 배수가 기본값이 아니면 뒤에 붙인다. 리포트에는 `mode, orderFactor, seed, startTime, endTime, generatedAt(실제 날짜), commit(커밋 번호), economics, final(누적 KPI), series(시각별 KPI)`를 담는다. `GET /sim/report?mode=`는 현재 실행의 누적 KPI를 준다(`mode`가 현재 모드와 다르면 404).
 - **FR-KPI-10a** `GET /sim/report/compare?at={simTime}`은 그 가상 시각의 두 모드 값과 차이를 준다(차이와 어느 쪽이 유리한지는 시뮬레이터가 계산한다): `{at, seed, baseline: {generatedAt, commit, orderFactor, kpi}, partflow: {kpi}, diff: [{metric, baseline, partflow, diff, better}]}`. `better`는 `PARTFLOW`·`BASELINE`·`SAME`이다(매출과 이익 기여는 클수록, 정지 시간·재고 금액·리콜 대상은 작을수록 유리). PARTFLOW 쪽은 현재 실행의 값, BASELINE 쪽은 저장된 리포트(같은 시드, 배수 1.1)의 그 시각 값이다. 리포트는 `sim.report.dir`에서 먼저 찾고, 없으면 시뮬레이터에 동봉한 것(`baseline/BASELINE-{seed}.json`)을 쓴다. 같은 시드의 리포트가 없으면 404 `BASELINE_REPORT_NOT_FOUND`, `at`이 리포트의 끝 시각보다 늦으면 409 `REPORT_RANGE_EXCEEDED`, 현재 실행이 PARTFLOW가 아니면 409 `NOT_PARTFLOW_MODE`.
 - **FR-KPI-10b** `reports/`는 커밋하지 않는다. 대신 기본 시드(42)의 30일 BASELINE 리포트 하나를 시뮬레이터 리소스(`apps/simulator/src/main/resources/baseline/`)에 넣어, 저장소를 처음 받은 사람도 비교 버튼을 쓸 수 있게 한다. 다른 시드로 돌리면 "리포트 없음"으로 나온다. 동봉 리포트는 M9의 마지막 단계에서 최종 코드로 다시 만들어 넣는다(리포트의 `generatedAt`, `commit`으로 언제 어떤 코드로 만들었는지 알 수 있다).
-- **FR-KPI-11** `./gradlew :apps:simulator:compare --args='--seeds=10 --days=30'`가 세 경우(BASELINE 1.1, BASELINE 1.3, PARTFLOW)를 시드별로 돌리고 `reports/compare.md`를 만든다: KPI별 세 경우의 평균(최소~최대), PARTFLOW와 BASELINE 1.1의 차이, 그리고 전체 실행에 걸린 실제 시간. 이 표를 README에 그대로 붙이고, 표 바로 위에 기준 방식의 가정(주 1회 발주, 배수, LOT 기록 없음)을 적는다. 이 태스크는 완주 테스트처럼 부품다있소 두 개(MRP 켠 것, 끈 것)와 테스트용 MySQL을 같은 JVM에 띄워 HTTP로 붙인다(Docker 필요). 오래 걸려서 CI에서는 돌리지 않는다.
+- **FR-KPI-11** `./gradlew compare -Pseeds=42-51 -Pdays=30`이(기본값이 시드 42~51, 30일이다. `-Pbundle`을 붙이면 기본 시드의 BASELINE 리포트를 동봉 위치에 다시 넣는다) 세 경우(BASELINE 1.1, BASELINE 1.3, PARTFLOW)를 시드별로 돌리고 `reports/compare.md`를 만든다: KPI별 세 경우의 평균(최소~최대), PARTFLOW와 BASELINE 1.1의 차이, 그리고 전체 실행에 걸린 실제 시간. 이 표를 README에 그대로 붙이고, 표 바로 위에 기준 방식의 가정(주 1회 발주, 배수, LOT 기록 없음)을 적는다. 이 태스크는 완주 테스트처럼 부품다있소 두 개(MRP 켠 것, 끈 것)와 테스트용 MySQL을 같은 JVM에 띄워 HTTP로 붙인다(Docker 필요). 오래 걸려서 CI에서는 돌리지 않는다.
 - **FR-KPI-12** 3D 월드 오른쪽 위에 **실적 보드**를 둔다: 누적 매출, 라인 정지 시간, 평균 재고 금액, 리콜 대상, 이익 기여, 그리고 “가상 시뮬레이션 기준” 표시. 시뮬레이터가 가상 정각마다 부품다있소 `POST /api/sim/kpi`로 보내고(204), 부품다있소는 `KPI` 이벤트로 방송한다(3D는 계산하지 않음). 부품다있소는 이 값을 DB에 두지 않고 마지막 값만 메모리에 두었다가 스냅샷의 `kpi`로 준다(새로고침해도 보드가 복원된다. 받은 적이 없으면 `null`, `/api/admin/reset` 때 비운다). `mode`는 `PARTFLOW`·`BASELINE`만 받고, 음수 금액(이익 기여 제외)은 400이다.
 - **FR-KPI-13** 실적 보드의 “부품다있소 없었다면?” 버튼은 `GET /sim/report/compare?at=`으로 저장된 BASELINE 리포트(같은 시드·같은 가상 시각)의 값과 차이를 받아 나란히 보여준다. 3D 월드는 받은 숫자를 표시만 한다(억 원 단위 표기 같은 표시 형식은 허용). 차이는 색만이 아니라 “+1.2억 원, 부품다있소 유리”처럼 글로도 쓴다(어느 쪽이 유리한지는 응답의 `better`를 그대로 쓴다). 보드에 **기준 리포트 생성일**(`baseline.generatedAt`)을 표시한다. 리포트가 없거나 범위를 넘으면 그 이유를 글로 보여준다.
 - **FR-KPI-14** 결과가 기대와 다르면(예: 재고 금액은 부품다있소가 더 높음) 숨기지 않고 README에 이유와 함께 적는다. 면접에서는 이 부분이 더 좋은 이야깃거리다.
