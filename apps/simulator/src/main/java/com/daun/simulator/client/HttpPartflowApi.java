@@ -43,6 +43,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @Component
 public class HttpPartflowApi implements PartflowApi {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(HttpPartflowApi.class);
     static final String SIM_TIME_HEADER = "X-Sim-Time";
     private static final int PAGE_SIZE = 200;
 
@@ -261,9 +262,17 @@ public class HttpPartflowApi implements PartflowApi {
         if (body != null) {
             request.contentType(MediaType.APPLICATION_JSON).body(body);
         }
+        long started = System.nanoTime();
         return request.exchange((req, res) -> {
             int status = res.getStatusCode().value();
             byte[] bytes = res.getBody().readAllBytes();
+            // 외부 호출은 요청·응답 요약과 소요 시간을 남긴다(8.3). 한 스텝에 수십 건이라 성공은 DEBUG로 둔다.
+            long ms = (System.nanoTime() - started) / 1_000_000;
+            if (status >= 500) {
+                log.warn("부품다있소 {} {} simTime={} status={} {}ms", method, uri, at, status, ms);
+            } else {
+                log.debug("부품다있소 {} {} simTime={} status={} {}ms", method, uri, at, status, ms);
+            }
             if (status >= 500) {
                 throw new ServerErrorException("HTTP " + status);
             }
