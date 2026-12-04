@@ -65,6 +65,12 @@ management:
   metrics:
     tags:
       application: partflow-api
+    enable:
+      # Spring Batch가 같은 이름의 지표를 태그가 다르게 두 번 등록해 Prometheus가 거부한다(경고만 남는다). 쓰지 않으므로 끈다.
+      spring.batch.job.active: false
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true    # 대시보드에서 p95를 구할 수 있게 구간별로 센다
 
 # 로그는 JSON(8.3). LOG_FORMAT을 비우면 사람이 읽는 형식으로 돌아간다. traceId는 MDC에서 온다.
 logging:

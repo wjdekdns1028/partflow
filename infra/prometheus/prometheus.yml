@@ -1,0 +1,9 @@
+# 부품다있소의 지표를 5초마다 긁는다(요구사항 8.3).
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: partflow-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["partflow-api:8080"]
