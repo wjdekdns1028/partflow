@@ -6,6 +6,7 @@ import com.daun.partflow.production.domain.ProductionEvents.LineStopped;
 import com.daun.partflow.production.domain.ProductionEvents.Missing;
 import com.daun.partflow.production.infra.LineStatusRepository;
 import com.daun.partflow.production.infra.LineStatusRepository.LineState;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -44,10 +45,14 @@ public class LineService {
         }
     }
 
-    /** 생산에 성공했을 때 부른다(생산과 같은 트랜잭션). 정지 상태였을 때만 재개하고 이벤트를 낸다. */
+    /**
+     * 생산에 성공했을 때 부른다(생산과 같은 트랜잭션). 정지 상태였을 때만 재개하고 이벤트를 낸다.
+     *
+     * @param now 생산이 이미 읽어 둔 업무 시각(재고 잠금을 쥔 채 시계를 다시 읽지 않는다)
+     */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void resumeIfStopped() {
-        if (lineStatusRepository.resumeIfStopped(businessClock.now())) {
+    public void resumeIfStopped(LocalDateTime now) {
+        if (lineStatusRepository.resumeIfStopped(now)) {
             events.publishEvent(new LineResumed());
         }
     }

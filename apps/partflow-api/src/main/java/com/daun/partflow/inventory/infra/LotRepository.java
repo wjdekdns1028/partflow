@@ -2,6 +2,7 @@ package com.daun.partflow.inventory.infra;
 
 import com.daun.partflow.inventory.domain.Lot;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,6 +20,15 @@ public interface LotRepository extends JpaRepository<Lot, Long> {
             order by l.receivedAt, l.id
             """)
     List<Lot> findAvailableForUpdate(@Param("itemId") Long itemId);
+
+    /** 여러 품목의 쓸 수 있는 LOT을 품목, 선입선출 순서로 한 번에 잠그며 읽는다(차 생산). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select l from Lot l
+            where l.itemId in :itemIds and l.status = com.daun.partflow.inventory.domain.LotStatus.AVAILABLE
+            order by l.itemId, l.receivedAt, l.id
+            """)
+    List<Lot> findAvailableForUpdate(@Param("itemIds") Collection<Long> itemIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Lot l where l.id = :id")

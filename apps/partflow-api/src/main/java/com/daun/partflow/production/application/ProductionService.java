@@ -14,12 +14,12 @@ import com.daun.partflow.master.domain.Spec;
 import com.daun.partflow.master.infra.SpecRepository;
 import com.daun.partflow.production.api.VehicleResponse;
 import com.daun.partflow.production.api.VehicleResponse.UsedLot;
-import com.daun.partflow.production.domain.LotConsumption;
 import com.daun.partflow.production.domain.ProductionEvents.CarProduced;
 import com.daun.partflow.production.domain.ProductionEvents.Missing;
 import com.daun.partflow.production.domain.ProductionPlan;
 import com.daun.partflow.production.domain.Vehicle;
-import com.daun.partflow.production.infra.LotConsumptionRepository;
+import com.daun.partflow.production.infra.ProductionMapper;
+import com.daun.partflow.production.infra.ProductionMapper.ConsumptionRow;
 import com.daun.partflow.production.infra.ProductionPlanRepository;
 import com.daun.partflow.production.infra.VehicleRepository;
 import java.time.LocalDateTime;
@@ -28,7 +28,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
@@ -52,7 +51,7 @@ public class ProductionService {
     private final ProductionPlanRepository planRepository;
     private final SpecRepository specRepository;
     private final VehicleRepository vehicleRepository;
-    private final LotConsumptionRepository consumptionRepository;
+    private final ProductionMapper productionMapper;
     private final BomMapper bomMapper;
     private final InventoryService inventoryService;
     private final LineService lineService;
@@ -61,13 +60,13 @@ public class ProductionService {
     private final ApplicationEventPublisher events;
 
     public ProductionService(ProductionPlanRepository planRepository, SpecRepository specRepository,
-            VehicleRepository vehicleRepository, LotConsumptionRepository consumptionRepository,
+            VehicleRepository vehicleRepository, ProductionMapper productionMapper,
             BomMapper bomMapper, InventoryService inventoryService, LineService lineService,
             NumberSequence numberSequence, BusinessClock businessClock, ApplicationEventPublisher events) {
         this.planRepository = planRepository;
         this.specRepository = specRepository;
         this.vehicleRepository = vehicleRepository;
-        this.consumptionRepository = consumptionRepository;
+        this.productionMapper = productionMapper;
         this.bomMapper = bomMapper;
         this.inventoryService = inventoryService;
         this.lineService = lineService;
@@ -137,20 +136,25 @@ public class ProductionService {
         Vehicle vehicle = vehicleRepository.save(Vehicle.produced(vin, seq, spec.getId(), plan.getId(), now));
 
         // 7) 품목마다(item_id 오름차순) LOT을 선입선출로 차감하고, LOT별로 lot_consumption을 남긴다.
+        //    재고 잠금을 쥔 구간이라 LOT 조회와 기록을 품목 묶음으로 한 번씩만 보낸다(요구사항 8.2).
+        Map<Inventory, Integer> needs = new HashMap<>();
+        requirement.qtyByItem().forEach((itemId, qty) -> needs.put(inventoryByItem.get(itemId), qty));
         List<UsedLot> usedLots = new ArrayList<>();
-        for (Map.Entry<Long, Integer> need : new TreeMap<>(requirement.qtyByItem()).entrySet()) {
-            Long itemId = need.getKey();
-            for (StockOut out : inventoryService.issue(inventoryByItem.get(itemId), need.getValue(),
-                    vehicle.getId(), now)) {
-                consumptionRepository.save(LotConsumption.of(vehicle.getId(), out.lotId(), itemId, out.qty()));
+        List<ConsumptionRow> consumptions = new ArrayList<>();
+        inventoryService.issueAll(needs, vehicle.getId(), now).forEach((itemId, outs) -> {
+            for (StockOut out : outs) {
+                consumptions.add(new ConsumptionRow(out.lotId(), itemId, out.qty()));
                 usedLots.add(new UsedLot(requirement.codeByItem().get(itemId), out.lotNo(), out.qty()));
             }
+        });
+        if (!consumptions.isEmpty()) {
+            productionMapper.insertConsumptions(vehicle.getId(), consumptions);
         }
         usedLots.sort(Comparator.comparing(UsedLot::itemCode));   // 안정 정렬: 같은 품목 안에서는 선입선출 순서 유지
 
         // 8) 계획 진척, 라인 재개(정지 상태였을 때만), 이벤트
         plan.produceOne();
-        lineService.resumeIfStopped();
+        lineService.resumeIfStopped(now);
         events.publishEvent(new CarProduced(vehicle.getId(), vin, seq, spec.getSpecCode(), plan.getPlanNo(), now, false));
         return new VehicleResponse(vin, spec.getSpecCode(), plan.getPlanNo(), now, usedLots);
     }

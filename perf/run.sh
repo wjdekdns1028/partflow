@@ -21,6 +21,9 @@ DB_PASSWORD=$(openssl rand -hex 16)
 APP_PID=""
 mkdir -p "$OUT"
 
+# 항상 지금 소스로 만든 jar로 잰다(예전 jar가 남아 있으면 바뀐 코드가 측정에 반영되지 않는다).
+./gradlew -q :apps:partflow-api:bootJar :tools:datagen:bootJar
+
 stop_app() {
   if [ -n "$APP_PID" ] && kill -0 "$APP_PID" 2>/dev/null; then
     kill "$APP_PID"; wait "$APP_PID" 2>/dev/null || true

@@ -405,6 +405,7 @@ ALTER TABLE vehicle ADD COLUMN seq INT NOT NULL;   -- UNIQUE. 기존 행은 VIN�
 - Flyway 위치는 `db/migration`(`V1__schema.sql`, `V2__seed.sql`)과 `db/local`(`R__seed_local.sql`)로 나눈다. Flyway는 폴더가 달라도 버전 번호를 함께 쓰므로, 로컬 시드는 버전 없는 반복 마이그레이션으로 두고 여러 번 실행돼도 결과가 같게 쓴다. `local` 프로필만 `db/local`을 읽고, 테스트는 `db/local`을 쓰지 않는다.
 - `R__seed_local.sql`은 시뮬레이터용으로 초기재고를 차 48대분으로 키운다. 새 LOT을 만들지 않고 INIT LOT의 수량을 키운다(`inventory`, `inventory_tx`도 같이 맞춘다).
   - 48대분 = 품목마다 `대당 소요량 × 48`: P-FRM 96, P-FAB 96, P-LEA 96, P-PNL 192, P-MTR 192, P-TIR 192, P-BLT 2,880. 직물과 가죽은 사양에 따라 하나만 쓰지만 둘 다 48대분을 둔다.
+- `R__seed_local.sql`은 BUY 품목의 안전재고도 하루 생산분으로 올린다(시뮬레이션 전용. 위 표의 값은 테스트와 기본 시드에 그대로 쓴다): 대당 소요량 × 16대, 시트커버는 사양별 하루 최대 주문분. P-FRM 32, P-FAB 24, P-LEA 10, P-PNL 64, P-MTR 64, P-TIR 64, P-BLT 960. 라인은 열린 계획이 있으면 납기보다 먼저 만들기 시작하므로(FR-SIM-13), 안전재고가 차 2대분이면 아침마다 그날 납품이 올 때까지 라인이 선다(M9의 1차 비교에서 30일에 평균 54시간).
 - `POST /api/admin/reset`(local 프로필만): 업무 데이터(계획, MRP, 발주, 납품, 입고, 재고 이력, 생산, 품질, 통보, 연계)를 지우고, 재고·LOT·라인·협력사 상태·업무 시계·채번을 시드 상태로 되돌린다. 마스터(품목, BOM, 협력사, 사양)는 건드리지 않는다. INIT LOT은 현재 시드의 수량(local이면 48대분)으로 돌아간다. 응답은 204.
 
 ## 4. 부품다있소 기능 요구사항
@@ -858,6 +859,7 @@ POST /api/goods-receipts
 - 대량 데이터는 `tools/datagen` 모듈(Spring Boot CLI)이 만든다. 품목 수·BOM 깊이·차량 수를 인자로 받고, JDBC batch insert로 넣는다.
 - 각 항목은 개선 전후를 비교한다. 예: `WITH RECURSIVE` vs 전체 로드 후 메모리 트리, chunk 100/500/1000, `idx_lc_lot` 인덱스 유무, 재고 낙관적 락 vs 비관적 락(낙관적 락 측정에서는 503을 허용하고 성공률을 기록한다).
 - 비교는 설정으로 바꿔 가며 잰다: `partflow.bom.explode-strategy`(`recursive` 기본·`memory`), `partflow.mrp.chunk-size`(기본 500), `partflow.inventory.lock-strategy`(`pessimistic` 기본·`optimistic`). 인덱스 유무는 측정 스크립트가 `idx_lc_lot`을 지웠다가 다시 만든다. `perf/run.sh [bom|mrp|trace|produce|all]`이 측정 전용 MySQL과 부품다있소를 따로 띄워(compose의 데이터를 건드리지 않는다) 데이터 생성 → k6 → 결과 저장(`reports/perf/`)까지 한다.
+- 차 생산은 재고 잠금을 쥔 구간의 DB 왕복을 줄인다: 재고 행 잠금·LOT 조회는 품목 묶음으로 한 번씩, `inventory_tx`·`lot_consumption` 기록은 여러 행을 한 문장으로, 차감 문장은 JDBC 배치로 보낸다. 잠금 순서와 결과(선입선출, 이력)는 품목마다 한 건씩 처리할 때와 같다. `perf/run.sh`는 측정 전에 jar를 다시 만든다.
 - `tools/datagen`의 인자: `--items`·`--depth`(제품 트리: 가지 2개씩, 맨 아래만 BUY), `--plans`, `--vehicles`·`--vehicles-per-lot`(차 1대에 `lot_consumption` 8행), `--stock-cars`(DA1-STD 생산용 재고와 계획).
 
 ### 8.3 관측

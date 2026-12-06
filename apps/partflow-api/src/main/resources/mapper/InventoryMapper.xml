@@ -10,6 +10,14 @@
         LIMIT #{offset}, #{limit}
     </select>
 
+    <insert id="insertIssues">
+        INSERT INTO inventory_tx (item_id, lot_id, tx_type, qty, ref_type, ref_id, business_at, created_at)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.itemId}, #{row.lotId}, 'ISSUE', -#{row.qty}, 'VEHICLE', #{vehicleId}, #{businessAt}, #{createdAt})
+        </foreach>
+    </insert>
+
     <select id="countInventory" resultType="long">
         SELECT COUNT(*) FROM inventory
     </select>
