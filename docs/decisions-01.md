@@ -299,4 +299,6 @@ clock API는 200을 주고 응답에 MRP 결과(`runNo, status`)를 담는다. �
 - **JSON 로그의 기본값**: 세 앱 모두 `LOG_FORMAT`의 기본이 `logstash`다. 로컬에서 사람이 읽는 로그가 필요하면 `LOG_FORMAT=`으로 비운다.
 - **성능 비교용 설정**: BOM 전개 방식, MRP chunk 크기, 재고 락 전략을 설정으로 바꿀 수 있게 했다. 기본값은 모두 기존 동작(재귀 조회, 500, 비관적 락)이다. 낙관적 락에서 충돌한 요청은 503 `LOCK_CONFLICT`로 응답한다.
 - **성능 측정 환경**: compose와 별도로 측정 전용 MySQL 컨테이너와 부품다있소 jar를 띄운다(`perf/run.sh`). 측정 데이터가 로컬 개발 DB에 섞이지 않는다.
+- **차 생산의 묶음 처리(8.2)**: 동시 50에서 p95가 540ms로 목표(300ms)에 못 미쳐, 재고 잠금을 쥔 구간의 DB 왕복을 줄였다. 재고 행 잠금과 LOT 조회는 품목 묶음으로 한 번씩, `inventory_tx`(ISSUE)와 `lot_consumption`은 MyBatis 다중 행 INSERT로, LOT·재고 차감은 Hibernate JDBC 배치(`hibernate.jdbc.batch_size=50`, `rewriteBatchedStatements`)로 보낸다. 번호 발급(`number_sequence`)은 `LAST_INSERT_ID(값)`으로 새 번호를 응답에 실어 받는다. 잠금 순서(inventory → production_plan → lot), 선입선출, 이력 내용은 그대로다. `lot_consumption` 엔티티는 쓰는 곳이 없어 지웠다(테이블은 그대로). 결과는 p95 348ms로 여전히 미달이며, 목표는 바꾸지 않고 README에 그대로 적었다.
+- **perf/run.sh는 매번 jar를 다시 만든다**: 예전 jar가 남아 있으면 바뀐 코드가 측정에 반영되지 않는다(실제로 한 번 예전 jar로 재서 수치가 그대로였다).
 - **제품 트리의 모양(datagen)**: 완성품 하나 아래로 깊이 6까지 가지가 2개씩(품목 127개). 품목 5만이면 트리 393개다. 정전개 한 번이 126개 노드를 돌려준다.

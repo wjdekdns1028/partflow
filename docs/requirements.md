@@ -858,6 +858,7 @@ POST /api/goods-receipts
 - 대량 데이터는 `tools/datagen` 모듈(Spring Boot CLI)이 만든다. 품목 수·BOM 깊이·차량 수를 인자로 받고, JDBC batch insert로 넣는다.
 - 각 항목은 개선 전후를 비교한다. 예: `WITH RECURSIVE` vs 전체 로드 후 메모리 트리, chunk 100/500/1000, `idx_lc_lot` 인덱스 유무, 재고 낙관적 락 vs 비관적 락(낙관적 락 측정에서는 503을 허용하고 성공률을 기록한다).
 - 비교는 설정으로 바꿔 가며 잰다: `partflow.bom.explode-strategy`(`recursive` 기본·`memory`), `partflow.mrp.chunk-size`(기본 500), `partflow.inventory.lock-strategy`(`pessimistic` 기본·`optimistic`). 인덱스 유무는 측정 스크립트가 `idx_lc_lot`을 지웠다가 다시 만든다. `perf/run.sh [bom|mrp|trace|produce|all]`이 측정 전용 MySQL과 부품다있소를 따로 띄워(compose의 데이터를 건드리지 않는다) 데이터 생성 → k6 → 결과 저장(`reports/perf/`)까지 한다.
+- 차 생산은 재고 잠금을 쥔 구간의 DB 왕복을 줄인다: 재고 행 잠금·LOT 조회는 품목 묶음으로 한 번씩, `inventory_tx`·`lot_consumption` 기록은 여러 행을 한 문장으로, 차감 문장은 JDBC 배치로 보낸다. 잠금 순서와 결과(선입선출, 이력)는 품목마다 한 건씩 처리할 때와 같다. `perf/run.sh`는 측정 전에 jar를 다시 만든다.
 - `tools/datagen`의 인자: `--items`·`--depth`(제품 트리: 가지 2개씩, 맨 아래만 BUY), `--plans`, `--vehicles`·`--vehicles-per-lot`(차 1대에 `lot_consumption` 8행), `--stock-cars`(DA1-STD 생산용 재고와 계획).
 
 ### 8.3 관측

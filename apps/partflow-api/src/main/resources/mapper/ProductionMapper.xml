@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daun.partflow.production.infra.ProductionMapper">
+
+    <insert id="insertConsumptions">
+        INSERT INTO lot_consumption (vehicle_id, lot_id, item_id, qty)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{vehicleId}, #{row.lotId}, #{row.itemId}, #{row.qty})
+        </foreach>
+    </insert>
+</mapper>
