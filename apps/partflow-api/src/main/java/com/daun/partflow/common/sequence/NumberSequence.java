@@ -1,8 +1,11 @@
 package com.daun.partflow.common.sequence;
 
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,11 +41,18 @@ public class NumberSequence {
     /** 날짜 없이 키 하나로 계속 이어지는 일련번호(예: VIN 순번). */
     @Transactional(propagation = Propagation.MANDATORY)
     public int nextValue(String key) {
-        // 행이 없으면 1로 만들고, 있으면 1 올린다. 이 문장이 행을 잠그므로 바로 읽은 값이 내 번호다.
-        jdbc.update("""
-                INSERT INTO number_sequence (seq_key, last_no) VALUES (?, 1)
-                ON DUPLICATE KEY UPDATE last_no = last_no + 1
-                """, key);
-        return jdbc.queryForObject("SELECT last_no FROM number_sequence WHERE seq_key = ?", Integer.class, key);
+        // 행이 없으면 1로 만들고, 있으면 1 올린다. 이 문장이 행을 잠근다. 새 번호는 LAST_INSERT_ID(값)로 응답에 실어
+        // 받아, 번호를 읽으러 DB를 한 번 더 다녀오지 않는다(차 생산은 재고 잠금을 쥔 채 번호를 뽑는다, 요구사항 8.2).
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO number_sequence (seq_key, last_no) VALUES (?, LAST_INSERT_ID(1))
+                    ON DUPLICATE KEY UPDATE last_no = LAST_INSERT_ID(last_no + 1)
+                    """, Statement.RETURN_GENERATED_KEYS);
+            statement.setString(1, key);
+            return statement;
+        }, keys);
+        // 올린 경우 드라이버가 영향 행 수(2)만큼 키를 늘어놓으므로 첫 값만 쓴다.
+        return ((Number) keys.getKeyList().get(0).values().iterator().next()).intValue();
     }
 }

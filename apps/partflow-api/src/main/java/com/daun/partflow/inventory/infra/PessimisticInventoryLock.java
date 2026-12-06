@@ -2,6 +2,7 @@ package com.daun.partflow.inventory.infra;
 
 import com.daun.partflow.inventory.domain.Inventory;
 import com.daun.partflow.inventory.domain.InventoryLockStrategy;
+import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -21,5 +22,15 @@ public class PessimisticInventoryLock implements InventoryLockStrategy {
         return inventoryRepository.findByItemIdForUpdate(itemId)
                 .orElseThrow(() -> new IllegalStateException(
                         "재고 행이 없습니다(BUY 품목은 등록 때 만들어져야 합니다): itemId=" + itemId));
+    }
+
+    @Override
+    public List<Inventory> lockAll(List<Long> sortedItemIds) {
+        List<Inventory> rows = inventoryRepository.findAllByItemIdsForUpdate(sortedItemIds);
+        if (rows.size() != sortedItemIds.size()) {
+            throw new IllegalStateException(
+                    "재고 행이 없습니다(BUY 품목은 등록 때 만들어져야 합니다): itemIds=" + sortedItemIds);
+        }
+        return rows;
     }
 }

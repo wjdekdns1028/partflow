@@ -11,8 +11,16 @@ spring:
     url: ${PARTFLOW_DB_URL:jdbc:mysql://localhost:3306/partflow}
     username: ${PARTFLOW_DB_USER:partflow}
     password: ${PARTFLOW_DB_PASSWORD:}
+    hikari:
+      data-source-properties:
+        rewriteBatchedStatements: true   # 묶은 문장을 한 번의 왕복으로 보낸다(MySQL 드라이버)
+        useLocalSessionState: true       # 문장마다 읽기 전용 여부를 서버에 다시 묻지 않는다(왕복 절약)
   jpa:
     open-in-view: false
+    properties:
+      hibernate:
+        jdbc.batch_size: 50       # 같은 종류의 수정 문장을 묶어 보낸다(차 생산의 LOT·재고 차감, 요구사항 8.2)
+        order_updates: true
     hibernate:
       ddl-auto: validate
   flyway:
